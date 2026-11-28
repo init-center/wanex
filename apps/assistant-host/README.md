@@ -15,7 +15,7 @@ contracts into one presentation-neutral local Assistant lifecycle:
 7. close all owned resources in reverse order.
 
 The package root wraps that lifecycle with the Web controller and thin Node
-host. `@wanex/assistant-host/desktop-host` adapts it for desktop IPC, while the
+host consumed by Desktop and local browser runs, while the
 `@wanex/tui` executable host consumes the presentation-neutral application
 entry directly. None of these wrappers duplicates Assistant or Team composition.
 
@@ -231,13 +231,9 @@ Packaged local products that need to validate an explicit native artifact use
 artifact types out of the desktop leaf while the existing Runtime bootstrap
 implementation remains the validation authority.
 
-For desktop main-process code, use the `@wanex/assistant-host/desktop-host`
-subpath. It starts the same trusted local lifecycle but exposes an IPC-friendly
-host with `handleRequest(unknown)` instead of a desktop framework dependency.
-The host request envelope supports safe snapshots, Web application request
-forwarding, redacted model-endpoint lists, and active-endpoint switching. It
-does not include secret-writing endpoint mutation; products should design that
-flow explicitly.
+Desktop main-process code starts the same trusted local Web host via
+`startAssistantWebApp` from `@wanex/assistant-host` and bridges renderer-only
+desktop features through explicit Electron IPC channels.
 
 ## Minimal Use
 
@@ -446,44 +442,8 @@ package `@wanex/local-credential-store` and its verified native binding. The
 Assistant Local root does not statically pull that adapter into injected-host
 bundles, and Assistant Local no longer owns a duplicate keychain subpath.
 
-Desktop main-process host:
-
-```ts
-import { startDesktopMainHost } from "@wanex/assistant-host/desktop-host";
-
-const serviceBin =
-  process.platform === "win32"
-    ? "./target/debug/wanex-system-service.exe"
-    : "./target/debug/wanex-system-service";
-
-const host = await startDesktopMainHost({
-  storage: {
-    kind: "profile",
-    rootDir: "./.wanex",
-    profileId: "default",
-  },
-  serviceBin,
-});
-
-const snapshot = await host.handleRequest({
-  kind: "desktop.request",
-  operation: "snapshot",
-});
-const response = await host.handleRequest({
-  kind: "desktop.request",
-  operation: "webRequest",
-  request: {
-    kind: "web.request",
-    operation: "snapshot",
-  },
-});
-
-console.log(snapshot.kind);
-console.log(response.kind);
-await host.close();
-```
-
-Desktop main-process code can use the same trusted model-endpoint facade:
+Desktop main-process code uses `startAssistantWebApp` and its trusted
+`modelEndpoints` facade directly:
 
 ```ts
 await host.modelEndpoints.upsertModelEndpoint({

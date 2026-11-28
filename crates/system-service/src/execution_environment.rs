@@ -1,277 +1,270 @@
-use serde_json::{Map, Value};
+use serde::Deserialize;
+use serde_json::Value;
 
 type ValidationResult<T> = std::result::Result<T, String>;
 
 const FILE_EFFECTS: [&str; 4] = ["create", "read", "remove", "write"];
+const MAX_SAFE_INT: u64 = 9_007_199_254_740_991;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct BindingWire {
+    revision: u64,
+    environment_id: String,
+    provider_id: String,
+    provider_revision: String,
+    capabilities: CapabilitiesWire,
+    capability_digest: String,
+    policy: PolicyWire,
+    policy_digest: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CapabilitiesWire {
+    revision: u64,
+    isolation: EnforcementWire,
+    filesystem: FilesystemCapabilitiesWire,
+    process: ProcessCapabilitiesWire,
+    pty: SupportedFlagWire,
+    network: EnforcementWire,
+    secret_projection: SupportedFlagWire,
+    artifact_export: SupportedFlagWire,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EnforcementWire {
+    enforcement: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SupportedFlagWire {
+    supported: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FilesystemCapabilitiesWire {
+    enforcement: String,
+    effects: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ProcessCapabilitiesWire {
+    one_shot: bool,
+    managed: bool,
+    cleanup: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PolicyWire {
+    revision: u64,
+    filesystem: FilesystemPolicyWire,
+    process: ProcessPolicyWire,
+    network: String,
+    isolation: String,
+    pty: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct FilesystemPolicyWire {
+    roots: Vec<FilesystemRootWire>,
+    max_read_bytes: u64,
+    max_directory_entries: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct FilesystemRootWire {
+    id: String,
+    effects: Vec<String>,
+    read_only_paths: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ProcessPolicyWire {
+    one_shot: bool,
+    managed: bool,
+    cleanup: String,
+    environment_variables: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ApplicationScopeWire {
+    kind: String,
+    id: String,
+    digest: String,
+    metadata: Value,
+}
 
 pub(crate) fn validate_binding(value: &Value, label: &str) -> ValidationResult<()> {
-    let binding = object(value, label)?;
-    exact_keys(
-        binding,
-        &[
-            "revision",
-            "environmentId",
-            "providerId",
-            "providerRevision",
-            "capabilities",
-            "capabilityDigest",
-            "policy",
-            "policyDigest",
-        ],
-        label,
-    )?;
-    revision(binding.get("revision"), &format!("{label}.revision"))?;
-    bounded_string(
-        binding.get("environmentId"),
-        &format!("{label}.environmentId"),
-    )?;
-    bounded_string(binding.get("providerId"), &format!("{label}.providerId"))?;
-    bounded_string(
-        binding.get("providerRevision"),
+    let binding: BindingWire = serde_json::from_value(value.clone())
+        .map_err(|err| format!("{label} is invalid: {err}"))?;
+    check_revision(binding.revision, &format!("{label}.revision"))?;
+    check_bounded(&binding.environment_id, &format!("{label}.environmentId"))?;
+    check_bounded(&binding.provider_id, &format!("{label}.providerId"))?;
+    check_bounded(
+        &binding.provider_revision,
         &format!("{label}.providerRevision"),
     )?;
-    let capabilities = required(binding, "capabilities", label)?;
-    validate_capabilities(capabilities, &format!("{label}.capabilities"))?;
-    let capability_digest = sha256(
-        binding.get("capabilityDigest"),
+    validate_capabilities(&binding.capabilities, &format!("{label}.capabilities"))?;
+    check_sha256(
+        &binding.capability_digest,
         &format!("{label}.capabilityDigest"),
     )?;
-    if crate::util::digest_json(capabilities) != capability_digest {
+    let raw_capabilities = value
+        .get("capabilities")
+        .ok_or_else(|| format!("{label}.capabilities is required"))?;
+    if crate::util::digest_json(raw_capabilities) != binding.capability_digest {
         return Err(format!(
             "{label}.capabilityDigest does not match its content"
         ));
     }
-    let policy = required(binding, "policy", label)?;
-    validate_policy(policy, &format!("{label}.policy"))?;
-    let policy_digest = sha256(
-        binding.get("policyDigest"),
-        &format!("{label}.policyDigest"),
-    )?;
-    if crate::util::digest_json(policy) != policy_digest {
+    validate_policy(&binding.policy, &format!("{label}.policy"))?;
+    check_sha256(&binding.policy_digest, &format!("{label}.policyDigest"))?;
+    let raw_policy = value
+        .get("policy")
+        .ok_or_else(|| format!("{label}.policy is required"))?;
+    if crate::util::digest_json(raw_policy) != binding.policy_digest {
         return Err(format!("{label}.policyDigest does not match its content"));
     }
     Ok(())
 }
 
 pub(crate) fn validate_application_scope(value: &Value, label: &str) -> ValidationResult<()> {
-    let scope = object(value, label)?;
-    exact_keys(scope, &["kind", "id", "digest", "metadata"], label)?;
-    let kind = bounded_string(scope.get("kind"), &format!("{label}.kind"))?;
-    let id = bounded_string(scope.get("id"), &format!("{label}.id"))?;
-    let digest = sha256(scope.get("digest"), &format!("{label}.digest"))?;
-    let metadata = required(scope, "metadata", label)?;
+    let scope: ApplicationScopeWire = serde_json::from_value(value.clone())
+        .map_err(|err| format!("{label} is invalid: {err}"))?;
+    check_bounded(&scope.kind, &format!("{label}.kind"))?;
+    check_bounded(&scope.id, &format!("{label}.id"))?;
+    check_sha256(&scope.digest, &format!("{label}.digest"))?;
     let unsigned = serde_json::json!({
-        "kind": kind,
-        "id": id,
-        "metadata": metadata,
+        "kind": scope.kind,
+        "id": scope.id,
+        "metadata": scope.metadata,
     });
-    if crate::util::digest_json(&unsigned) != digest {
+    if crate::util::digest_json(&unsigned) != scope.digest {
         return Err(format!("{label}.digest does not match its content"));
     }
     Ok(())
 }
 
-fn validate_capabilities(value: &Value, label: &str) -> ValidationResult<()> {
-    let capabilities = object(value, label)?;
-    exact_keys(
-        capabilities,
-        &[
-            "revision",
-            "isolation",
-            "filesystem",
-            "process",
-            "pty",
-            "network",
-            "secretProjection",
-            "artifactExport",
-        ],
-        label,
-    )?;
-    revision(capabilities.get("revision"), &format!("{label}.revision"))?;
-
-    let isolation = child_object(capabilities, "isolation", label)?;
-    exact_keys(isolation, &["enforcement"], &format!("{label}.isolation"))?;
-    allowed_string(
-        isolation.get("enforcement"),
+fn validate_capabilities(caps: &CapabilitiesWire, label: &str) -> ValidationResult<()> {
+    check_revision(caps.revision, &format!("{label}.revision"))?;
+    check_allowed(
+        &caps.isolation.enforcement,
         &["none", "os"],
         &format!("{label}.isolation.enforcement"),
     )?;
-
-    let filesystem = child_object(capabilities, "filesystem", label)?;
-    exact_keys(
-        filesystem,
-        &["enforcement", "effects"],
-        &format!("{label}.filesystem"),
-    )?;
-    allowed_string(
-        filesystem.get("enforcement"),
+    check_allowed(
+        &caps.filesystem.enforcement,
         &["library_guard", "os"],
         &format!("{label}.filesystem.enforcement"),
     )?;
-    effects(
-        filesystem.get("effects"),
+    check_effects(
+        &caps.filesystem.effects,
         &format!("{label}.filesystem.effects"),
     )?;
-
-    let process = child_object(capabilities, "process", label)?;
-    exact_keys(
-        process,
-        &["oneShot", "managed", "cleanup"],
-        &format!("{label}.process"),
-    )?;
-    if !boolean(process.get("oneShot"), &format!("{label}.process.oneShot"))? {
+    if !caps.process.one_shot {
         return Err(format!("{label}.process.oneShot must be true"));
     }
-    boolean(process.get("managed"), &format!("{label}.process.managed"))?;
-    allowed_string(
-        process.get("cleanup"),
+    let _ = (
+        caps.process.managed,
+        caps.pty.supported,
+        caps.secret_projection.supported,
+        caps.artifact_export.supported,
+    );
+    check_allowed(
+        &caps.process.cleanup,
         &["runtime_process_tree", "durable_supervisor"],
         &format!("{label}.process.cleanup"),
     )?;
-
-    validate_supported_flag(capabilities, "pty", label)?;
-    let network = child_object(capabilities, "network", label)?;
-    exact_keys(network, &["enforcement"], &format!("{label}.network"))?;
-    allowed_string(
-        network.get("enforcement"),
+    check_allowed(
+        &caps.network.enforcement,
         &["none", "os"],
         &format!("{label}.network.enforcement"),
     )?;
-    validate_supported_flag(capabilities, "secretProjection", label)?;
-    validate_supported_flag(capabilities, "artifactExport", label)?;
     Ok(())
 }
 
-fn validate_supported_flag(
-    parent: &Map<String, Value>,
-    key: &str,
-    label: &str,
-) -> ValidationResult<()> {
-    let child_label = format!("{label}.{key}");
-    let value = child_object(parent, key, label)?;
-    exact_keys(value, &["supported"], &child_label)?;
-    boolean(value.get("supported"), &format!("{child_label}.supported"))?;
-    Ok(())
-}
-
-fn validate_policy(value: &Value, label: &str) -> ValidationResult<()> {
-    let policy = object(value, label)?;
-    exact_keys(
-        policy,
-        &[
-            "revision",
-            "filesystem",
-            "process",
-            "network",
-            "isolation",
-            "pty",
-        ],
-        label,
-    )?;
-    revision(policy.get("revision"), &format!("{label}.revision"))?;
-
-    let filesystem = child_object(policy, "filesystem", label)?;
-    exact_keys(
-        filesystem,
-        &["roots", "maxReadBytes", "maxDirectoryEntries"],
-        &format!("{label}.filesystem"),
-    )?;
-    let roots = filesystem
-        .get("roots")
-        .and_then(Value::as_array)
-        .ok_or_else(|| format!("{label}.filesystem.roots must be an array"))?;
+fn validate_policy(policy: &PolicyWire, label: &str) -> ValidationResult<()> {
+    check_revision(policy.revision, &format!("{label}.revision"))?;
     let mut previous_root: Option<&str> = None;
-    for (index, root) in roots.iter().enumerate() {
+    for (index, root) in policy.filesystem.roots.iter().enumerate() {
         let root_label = format!("{label}.filesystem.roots.{index}");
-        let root = object(root, &root_label)?;
-        if root.contains_key("readOnlyPaths") {
-            exact_keys(root, &["id", "effects", "readOnlyPaths"], &root_label)?;
-            let paths = root["readOnlyPaths"]
-                .as_array()
-                .filter(|paths| paths.len() <= 64)
-                .ok_or_else(|| format!("{root_label}.readOnlyPaths is invalid"))?;
-            let mut previous: Option<&str> = None;
+        check_bounded(&root.id, &format!("{root_label}.id"))?;
+        if previous_root.is_some_and(|prev| prev >= root.id.as_str()) {
+            return Err(format!("{label}.filesystem.roots must use canonical order"));
+        }
+        previous_root = Some(&root.id);
+        check_effects(&root.effects, &format!("{root_label}.effects"))?;
+        if let Some(paths) = &root.read_only_paths {
+            if paths.len() > 64 {
+                return Err(format!("{root_label}.readOnlyPaths is invalid"));
+            }
+            let mut prev: Option<&str> = None;
             for path in paths {
-                let path = path
-                    .as_str()
-                    .ok_or_else(|| format!("{root_label}.readOnlyPaths is invalid"))?;
                 if path.is_empty()
                     || path.len() > 4096
                     || path.contains('\\')
                     || path.split('/').any(|p| {
                         p.is_empty() || p == "." || p == ".." || p.chars().any(char::is_control)
                     })
-                    || previous.is_some_and(|p| p >= path)
+                    || prev.is_some_and(|p| p >= path.as_str())
                 {
                     return Err(format!("{root_label}.readOnlyPaths is invalid"));
                 }
-                previous = Some(path);
+                prev = Some(path);
             }
-        } else {
-            exact_keys(root, &["id", "effects"], &root_label)?;
         }
-        let id = bounded_string(root.get("id"), &format!("{root_label}.id"))?;
-        if previous_root.is_some_and(|previous| previous >= id) {
-            return Err(format!("{label}.filesystem.roots must use canonical order"));
-        }
-        previous_root = Some(id);
-        effects(root.get("effects"), &format!("{root_label}.effects"))?;
     }
-    positive_integer(
-        filesystem.get("maxReadBytes"),
+    check_positive_int(
+        policy.filesystem.max_read_bytes,
         &format!("{label}.filesystem.maxReadBytes"),
     )?;
-    positive_integer(
-        filesystem.get("maxDirectoryEntries"),
+    check_positive_int(
+        policy.filesystem.max_directory_entries,
         &format!("{label}.filesystem.maxDirectoryEntries"),
     )?;
-
-    let process = child_object(policy, "process", label)?;
-    exact_keys(
-        process,
-        &["oneShot", "managed", "cleanup", "environmentVariables"],
-        &format!("{label}.process"),
-    )?;
-    boolean(process.get("oneShot"), &format!("{label}.process.oneShot"))?;
-    boolean(process.get("managed"), &format!("{label}.process.managed"))?;
-    allowed_string(
-        process.get("cleanup"),
+    let _ = (policy.process.one_shot, policy.process.managed, policy.pty);
+    check_allowed(
+        &policy.process.cleanup,
         &["runtime_process_tree", "durable_supervisor"],
         &format!("{label}.process.cleanup"),
     )?;
-    canonical_strings(
-        process.get("environmentVariables"),
+    check_canonical_strings(
+        &policy.process.environment_variables,
         &format!("{label}.process.environmentVariables"),
     )?;
-
-    allowed_string(
-        policy.get("network"),
+    check_allowed(
+        &policy.network,
         &["unrestricted", "denied"],
         &format!("{label}.network"),
     )?;
-    allowed_string(
-        policy.get("isolation"),
+    check_allowed(
+        &policy.isolation,
         &["none", "os"],
         &format!("{label}.isolation"),
     )?;
-    boolean(policy.get("pty"), &format!("{label}.pty"))?;
     Ok(())
 }
 
-fn effects(value: Option<&Value>, label: &str) -> ValidationResult<()> {
-    let values = value
-        .and_then(Value::as_array)
-        .ok_or_else(|| format!("{label} must be an array"))?;
+fn check_effects(values: &[String], label: &str) -> ValidationResult<()> {
     if values.is_empty() {
         return Err(format!("{label} must contain unique effects"));
     }
     let mut previous: Option<&str> = None;
-    for value in values {
-        let effect = value
-            .as_str()
-            .filter(|effect| FILE_EFFECTS.contains(effect))
-            .ok_or_else(|| format!("{label} contains an invalid effect"))?;
-        if previous.is_some_and(|previous| previous >= effect) {
+    for effect in values {
+        if !FILE_EFFECTS.contains(&effect.as_str()) {
+            return Err(format!("{label} contains an invalid effect"));
+        }
+        if previous.is_some_and(|prev| prev >= effect.as_str()) {
             return Err(format!("{label} must use canonical order"));
         }
         previous = Some(effect);
@@ -279,14 +272,11 @@ fn effects(value: Option<&Value>, label: &str) -> ValidationResult<()> {
     Ok(())
 }
 
-fn canonical_strings(value: Option<&Value>, label: &str) -> ValidationResult<()> {
-    let values = value
-        .and_then(Value::as_array)
-        .ok_or_else(|| format!("{label} must be an array"))?;
+fn check_canonical_strings(values: &[String], label: &str) -> ValidationResult<()> {
     let mut previous: Option<&str> = None;
-    for value in values {
-        let item = bounded_string(Some(value), label)?;
-        if previous.is_some_and(|previous| previous >= item) {
+    for item in values {
+        check_bounded(item, label)?;
+        if previous.is_some_and(|prev| prev >= item.as_str()) {
             return Err(format!("{label} must use canonical order"));
         }
         previous = Some(item);
@@ -294,83 +284,44 @@ fn canonical_strings(value: Option<&Value>, label: &str) -> ValidationResult<()>
     Ok(())
 }
 
-fn object<'a>(value: &'a Value, label: &str) -> ValidationResult<&'a Map<String, Value>> {
-    value
-        .as_object()
-        .ok_or_else(|| format!("{label} must be an object"))
-}
-
-fn child_object<'a>(
-    parent: &'a Map<String, Value>,
-    key: &str,
-    label: &str,
-) -> ValidationResult<&'a Map<String, Value>> {
-    object(required(parent, key, label)?, &format!("{label}.{key}"))
-}
-
-fn required<'a>(
-    object: &'a Map<String, Value>,
-    key: &str,
-    label: &str,
-) -> ValidationResult<&'a Value> {
-    object
-        .get(key)
-        .ok_or_else(|| format!("{label}.{key} is required"))
-}
-
-fn exact_keys(object: &Map<String, Value>, keys: &[&str], label: &str) -> ValidationResult<()> {
-    if object.len() != keys.len() || keys.iter().any(|key| !object.contains_key(*key)) {
-        return Err(format!("{label} contains missing or unknown fields"));
-    }
-    Ok(())
-}
-
-fn revision(value: Option<&Value>, label: &str) -> ValidationResult<()> {
-    if value.and_then(Value::as_u64) != Some(1) {
+fn check_revision(value: u64, label: &str) -> ValidationResult<()> {
+    if value != 1 {
         return Err(format!("{label} must be 1"));
     }
     Ok(())
 }
 
-fn bounded_string<'a>(value: Option<&'a Value>, label: &str) -> ValidationResult<&'a str> {
-    value
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty() && value.len() <= 256)
-        .ok_or_else(|| format!("{label} must be a non-empty string of at most 256 characters"))
+fn check_bounded(value: &str, label: &str) -> ValidationResult<()> {
+    let len = value.chars().count();
+    if len == 0 || len > 256 {
+        return Err(format!(
+            "{label} must be a non-empty string of at most 256 characters"
+        ));
+    }
+    Ok(())
 }
 
-fn allowed_string<'a>(
-    value: Option<&'a Value>,
-    allowed: &[&str],
-    label: &str,
-) -> ValidationResult<&'a str> {
-    value
-        .and_then(Value::as_str)
-        .filter(|value| allowed.contains(value))
-        .ok_or_else(|| format!("{label} is invalid"))
+fn check_allowed(value: &str, allowed: &[&str], label: &str) -> ValidationResult<()> {
+    if !allowed.contains(&value) {
+        return Err(format!("{label} is invalid"));
+    }
+    Ok(())
 }
 
-fn boolean(value: Option<&Value>, label: &str) -> ValidationResult<bool> {
-    value
-        .and_then(Value::as_bool)
-        .ok_or_else(|| format!("{label} must be a boolean"))
+fn check_positive_int(value: u64, label: &str) -> ValidationResult<()> {
+    if value == 0 || value > MAX_SAFE_INT {
+        return Err(format!("{label} must be a positive safe integer"));
+    }
+    Ok(())
 }
 
-fn positive_integer(value: Option<&Value>, label: &str) -> ValidationResult<u64> {
-    value
-        .and_then(Value::as_u64)
-        .filter(|value| *value > 0 && *value <= 9_007_199_254_740_991)
-        .ok_or_else(|| format!("{label} must be a positive safe integer"))
-}
-
-fn sha256<'a>(value: Option<&'a Value>, label: &str) -> ValidationResult<&'a str> {
-    value
-        .and_then(Value::as_str)
-        .filter(|value| {
-            value.len() == 64
-                && value
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        })
-        .ok_or_else(|| format!("{label} must be a lowercase SHA-256 digest"))
+fn check_sha256(value: &str, label: &str) -> ValidationResult<()> {
+    if value.len() != 64
+        || !value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        return Err(format!("{label} must be a lowercase SHA-256 digest"));
+    }
+    Ok(())
 }

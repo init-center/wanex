@@ -1,60 +1,48 @@
-use super::wire::{encode_response, project_wire};
-use crate::generated::storage_rpc::PluginStorageRpcCommand;
-use wanex_system_service::{
-    ActivatePluginInstall, GetPluginActionExecutionAdmission, GetPluginInstall, GetPluginManifest,
-    ListPluginInstalls, ListPluginManifests, PutPluginInstall, PutPluginManifest,
-    SubmitPluginAction, SystemService, SystemServiceError, UpdatePluginInstallState,
-    UpdatePluginManifestState,
-};
+use super::wire::{encode_response, take_request};
+use serde_json::{Map, Value};
+use wanex_system_service::{SystemService, SystemServiceError};
 
 pub(super) fn handle_plugin_request(
     service: &SystemService,
-    request: PluginStorageRpcCommand,
+    command: &str,
+    mut body: Map<String, Value>,
 ) -> Result<String, SystemServiceError> {
-    match request {
-        PluginStorageRpcCommand::PutPluginManifestCommand(command) => {
-            let request: PutPluginManifest = project_wire(command.request)?;
-            encode_response(service.put_plugin_manifest(&request)?)
+    match command {
+        "put-plugin-manifest" => {
+            encode_response(service.put_plugin_manifest(&take_request(&mut body)?)?)
         }
-        PluginStorageRpcCommand::GetPluginManifestCommand(command) => {
-            let request: GetPluginManifest = project_wire(command.request)?;
-            encode_response(service.get_plugin_manifest(&request)?)
+        "get-plugin-manifest" => {
+            encode_response(service.get_plugin_manifest(&take_request(&mut body)?)?)
         }
-        PluginStorageRpcCommand::ListPluginManifestsCommand(command) => {
-            let request: ListPluginManifests = project_wire(command.request)?;
-            encode_response(service.list_plugin_manifests(&request)?)
+        "list-plugin-manifests" => {
+            encode_response(service.list_plugin_manifests(&take_request(&mut body)?)?)
         }
-        PluginStorageRpcCommand::PutPluginInstallCommand(command) => {
-            let request: PutPluginInstall = project_wire(command.request)?;
-            encode_response(service.put_plugin_install(&request)?)
+        "put-plugin-install" => {
+            encode_response(service.put_plugin_install(&take_request(&mut body)?)?)
         }
-        PluginStorageRpcCommand::ActivatePluginInstallCommand(command) => {
-            let request: ActivatePluginInstall = project_wire(command.request)?;
-            encode_response(service.activate_plugin_install(&request)?)
+        "activate-plugin-install" => {
+            encode_response(service.activate_plugin_install(&take_request(&mut body)?)?)
         }
-        PluginStorageRpcCommand::GetPluginInstallCommand(command) => {
-            let request: GetPluginInstall = project_wire(command.request)?;
-            encode_response(service.get_plugin_install(&request)?)
+        "get-plugin-install" => {
+            encode_response(service.get_plugin_install(&take_request(&mut body)?)?)
         }
-        PluginStorageRpcCommand::ListPluginInstallsCommand(command) => {
-            let request: ListPluginInstalls = project_wire(command.request)?;
-            encode_response(service.list_plugin_installs(&request)?)
+        "list-plugin-installs" => {
+            encode_response(service.list_plugin_installs(&take_request(&mut body)?)?)
         }
-        PluginStorageRpcCommand::UpdatePluginInstallStateCommand(command) => {
-            let request: UpdatePluginInstallState = project_wire(command.request)?;
-            encode_response(service.update_plugin_install_state(&request)?)
+        "update-plugin-install-state" => {
+            encode_response(service.update_plugin_install_state(&take_request(&mut body)?)?)
         }
-        PluginStorageRpcCommand::UpdatePluginManifestStateCommand(command) => {
-            let request: UpdatePluginManifestState = project_wire(command.request)?;
-            encode_response(service.update_plugin_manifest_state(&request)?)
+        "update-plugin-manifest-state" => {
+            encode_response(service.update_plugin_manifest_state(&take_request(&mut body)?)?)
         }
-        PluginStorageRpcCommand::GetPluginActionExecutionAdmissionCommand(command) => {
-            let request: GetPluginActionExecutionAdmission = project_wire(command.request)?;
-            encode_response(service.get_plugin_action_execution_admission(&request)?)
+        "get-plugin-action-execution-admission" => encode_response(
+            service.get_plugin_action_execution_admission(&take_request(&mut body)?)?,
+        ),
+        "submit-plugin-action" => {
+            encode_response(service.submit_plugin_action(&take_request(&mut body)?)?)
         }
-        PluginStorageRpcCommand::SubmitPluginActionCommand(command) => {
-            let request: SubmitPluginAction = project_wire(command.request)?;
-            encode_response(service.submit_plugin_action(&request)?)
-        }
+        other => Err(SystemServiceError::Invariant(format!(
+            "unhandled plugin RPC command: {other}"
+        ))),
     }
 }

@@ -4,7 +4,6 @@ export const DESKTOP_CARDS_IPC = {
   open: "wanex.desktop.cards.open",
   read: "wanex.desktop.cards.read",
   setAlwaysOnTop: "wanex.desktop.cards.setAlwaysOnTop",
-  isPointerInside: "wanex.desktop.cards.isPointerInside",
   returnToApp: "wanex.desktop.cards.returnToApp",
   close: "wanex.desktop.cards.close",
   closeForSession: "wanex.desktop.cards.closeForSession",
@@ -25,7 +24,6 @@ export interface DesktopCardsRendererBridge {
   openPopout(target: DesktopCardPopoutTarget): Promise<DesktopCardPopoutState>;
   readPopout(windowId: string): Promise<DesktopCardPopoutState | null>;
   setAlwaysOnTop(windowId: string, alwaysOnTop: boolean): Promise<DesktopCardPopoutState | null>;
-  isPointerInside(windowId: string): Promise<boolean>;
   returnToApp(windowId: string): Promise<void>;
   closePopout(windowId: string): Promise<void>;
   closeForSession(sessionId: string): Promise<void>;

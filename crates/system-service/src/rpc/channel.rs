@@ -1,60 +1,48 @@
-use super::wire::{encode_response, project_wire};
-use crate::generated::storage_rpc::ChannelStorageRpcCommand;
-use wanex_system_service::{
-    CompleteChannelDelivery, FailChannelDelivery, IngestChannelInboundEvent, ListChannelBindings,
-    ListChannelInboundEvents, ListChannelProjections, ProjectChannelInboundEvent,
-    PutChannelBinding, RevokeChannelBinding, SubmitChannelDelivery, SystemService,
-    SystemServiceError, UpdateChannelInboundEventState,
-};
+use super::wire::{encode_response, take_request};
+use serde_json::{Map, Value};
+use wanex_system_service::{SystemService, SystemServiceError};
 
 pub(super) fn handle_channel_request(
     service: &SystemService,
-    request: ChannelStorageRpcCommand,
+    command: &str,
+    mut body: Map<String, Value>,
 ) -> Result<String, SystemServiceError> {
-    match request {
-        ChannelStorageRpcCommand::PutChannelBindingCommand(command) => {
-            let request: PutChannelBinding = project_wire(command.request)?;
-            encode_response(service.put_channel_binding(&request)?)
+    match command {
+        "put-channel-binding" => {
+            encode_response(service.put_channel_binding(&take_request(&mut body)?)?)
         }
-        ChannelStorageRpcCommand::ListChannelBindingsCommand(command) => {
-            let request: ListChannelBindings = project_wire(command.request)?;
-            encode_response(service.list_channel_bindings(&request)?)
+        "list-channel-bindings" => {
+            encode_response(service.list_channel_bindings(&take_request(&mut body)?)?)
         }
-        ChannelStorageRpcCommand::RevokeChannelBindingCommand(command) => {
-            let request: RevokeChannelBinding = project_wire(command.request)?;
-            encode_response(service.revoke_channel_binding(&request)?)
+        "revoke-channel-binding" => {
+            encode_response(service.revoke_channel_binding(&take_request(&mut body)?)?)
         }
-        ChannelStorageRpcCommand::IngestChannelInboundEventCommand(command) => {
-            let request: IngestChannelInboundEvent = project_wire(command.request)?;
-            encode_response(service.ingest_channel_inbound_event(&request)?)
+        "ingest-channel-inbound-event" => {
+            encode_response(service.ingest_channel_inbound_event(&take_request(&mut body)?)?)
         }
-        ChannelStorageRpcCommand::ListChannelInboundEventsCommand(command) => {
-            let request: ListChannelInboundEvents = project_wire(command.request)?;
-            encode_response(service.list_channel_inbound_events(&request)?)
+        "list-channel-inbound-events" => {
+            encode_response(service.list_channel_inbound_events(&take_request(&mut body)?)?)
         }
-        ChannelStorageRpcCommand::UpdateChannelInboundEventStateCommand(command) => {
-            let request: UpdateChannelInboundEventState = project_wire(command.request)?;
-            encode_response(service.update_channel_inbound_event_state(&request)?)
+        "update-channel-inbound-event-state" => {
+            encode_response(service.update_channel_inbound_event_state(&take_request(&mut body)?)?)
         }
-        ChannelStorageRpcCommand::SubmitChannelDeliveryCommand(command) => {
-            let request: SubmitChannelDelivery = project_wire(command.request)?;
-            encode_response(service.submit_channel_delivery(&request)?)
+        "submit-channel-delivery" => {
+            encode_response(service.submit_channel_delivery(&take_request(&mut body)?)?)
         }
-        ChannelStorageRpcCommand::CompleteChannelDeliveryCommand(command) => {
-            let request: CompleteChannelDelivery = project_wire(command.request)?;
-            encode_response(service.complete_channel_delivery(&request)?)
+        "complete-channel-delivery" => {
+            encode_response(service.complete_channel_delivery(&take_request(&mut body)?)?)
         }
-        ChannelStorageRpcCommand::FailChannelDeliveryCommand(command) => {
-            let request: FailChannelDelivery = project_wire(command.request)?;
-            encode_response(service.fail_channel_delivery(&request)?)
+        "fail-channel-delivery" => {
+            encode_response(service.fail_channel_delivery(&take_request(&mut body)?)?)
         }
-        ChannelStorageRpcCommand::ProjectChannelInboundEventCommand(command) => {
-            let request: ProjectChannelInboundEvent = project_wire(command.request)?;
-            encode_response(service.project_channel_inbound_event(&request)?)
+        "project-channel-inbound-event" => {
+            encode_response(service.project_channel_inbound_event(&take_request(&mut body)?)?)
         }
-        ChannelStorageRpcCommand::ListChannelProjectionsCommand(command) => {
-            let request: ListChannelProjections = project_wire(command.request)?;
-            encode_response(service.list_channel_projections(&request)?)
+        "list-channel-projections" => {
+            encode_response(service.list_channel_projections(&take_request(&mut body)?)?)
         }
+        other => Err(SystemServiceError::Invariant(format!(
+            "unhandled channel RPC command: {other}"
+        ))),
     }
 }

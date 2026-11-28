@@ -1,63 +1,43 @@
-use super::wire::{encode_response, project_wire};
-use crate::generated::storage_rpc::ObjectiveStorageRpcCommand;
-use wanex_system_service::{
-    AdmitObjectiveAttempt, ChangeObjectiveState, CreateObjective, ListObjectiveAttemptReviews,
-    ListObjectiveAttempts, ListObjectiveVerifications, ListObjectives,
-    ReconcileObjectiveCancellation, RequestObjectiveCancel, ReviewObjectiveAttempt, SystemService,
-    SystemServiceError,
-};
+use super::wire::{encode_response, take_request, take_str};
+use serde_json::{Map, Value};
+use wanex_system_service::{SystemService, SystemServiceError};
 
 pub(super) fn handle_objective_request(
     service: &SystemService,
-    request: ObjectiveStorageRpcCommand,
+    command: &str,
+    mut body: Map<String, Value>,
 ) -> Result<String, SystemServiceError> {
-    match request {
-        ObjectiveStorageRpcCommand::CreateObjectiveCommand(command) => {
-            let request: CreateObjective = project_wire(command.request)?;
-            encode_response(service.create_objective(&request)?)
+    match command {
+        "create-objective" => encode_response(service.create_objective(&take_request(&mut body)?)?),
+        "get-objective" => {
+            encode_response(service.get_objective(&take_str(&mut body, "objective_id")?)?)
         }
-        ObjectiveStorageRpcCommand::GetObjectiveCommand(command) => {
-            encode_response(service.get_objective(&command.objective_id)?)
+        "list-objectives" => encode_response(service.list_objectives(&take_request(&mut body)?)?),
+        "pause-objective" => encode_response(service.pause_objective(&take_request(&mut body)?)?),
+        "resume-objective" => encode_response(service.resume_objective(&take_request(&mut body)?)?),
+        "admit-objective-attempt" => {
+            encode_response(service.admit_objective_attempt(&take_request(&mut body)?)?)
         }
-        ObjectiveStorageRpcCommand::ListObjectivesCommand(command) => {
-            let request: ListObjectives = project_wire(command.request)?;
-            encode_response(service.list_objectives(&request)?)
+        "review-objective-attempt" => {
+            encode_response(service.review_objective_attempt(&take_request(&mut body)?)?)
         }
-        ObjectiveStorageRpcCommand::PauseObjectiveCommand(command) => {
-            let request: ChangeObjectiveState = project_wire(command.request)?;
-            encode_response(service.pause_objective(&request)?)
+        "request-objective-cancel" => {
+            encode_response(service.request_objective_cancel(&take_request(&mut body)?)?)
         }
-        ObjectiveStorageRpcCommand::ResumeObjectiveCommand(command) => {
-            let request: ChangeObjectiveState = project_wire(command.request)?;
-            encode_response(service.resume_objective(&request)?)
+        "reconcile-objective-cancellation" => {
+            encode_response(service.reconcile_objective_cancellation(&take_request(&mut body)?)?)
         }
-        ObjectiveStorageRpcCommand::AdmitObjectiveAttemptCommand(command) => {
-            let request: AdmitObjectiveAttempt = project_wire(command.request)?;
-            encode_response(service.admit_objective_attempt(&request)?)
+        "list-objective-attempts" => {
+            encode_response(service.list_objective_attempts(&take_request(&mut body)?)?)
         }
-        ObjectiveStorageRpcCommand::ReviewObjectiveAttemptCommand(command) => {
-            let request: ReviewObjectiveAttempt = project_wire(command.request)?;
-            encode_response(service.review_objective_attempt(&request)?)
+        "list-objective-attempt-reviews" => {
+            encode_response(service.list_objective_attempt_reviews(&take_request(&mut body)?)?)
         }
-        ObjectiveStorageRpcCommand::RequestObjectiveCancelCommand(command) => {
-            let request: RequestObjectiveCancel = project_wire(command.request)?;
-            encode_response(service.request_objective_cancel(&request)?)
+        "list-objective-verifications" => {
+            encode_response(service.list_objective_verifications(&take_request(&mut body)?)?)
         }
-        ObjectiveStorageRpcCommand::ReconcileObjectiveCancellationCommand(command) => {
-            let request: ReconcileObjectiveCancellation = project_wire(command.request)?;
-            encode_response(service.reconcile_objective_cancellation(&request)?)
-        }
-        ObjectiveStorageRpcCommand::ListObjectiveAttemptsCommand(command) => {
-            let request: ListObjectiveAttempts = project_wire(command.request)?;
-            encode_response(service.list_objective_attempts(&request)?)
-        }
-        ObjectiveStorageRpcCommand::ListObjectiveAttemptReviewsCommand(command) => {
-            let request: ListObjectiveAttemptReviews = project_wire(command.request)?;
-            encode_response(service.list_objective_attempt_reviews(&request)?)
-        }
-        ObjectiveStorageRpcCommand::ListObjectiveVerificationsCommand(command) => {
-            let request: ListObjectiveVerifications = project_wire(command.request)?;
-            encode_response(service.list_objective_verifications(&request)?)
-        }
+        other => Err(SystemServiceError::Invariant(format!(
+            "unhandled objective RPC command: {other}"
+        ))),
     }
 }

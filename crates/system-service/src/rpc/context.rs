@@ -1,47 +1,39 @@
-use super::wire::{encode_response, project_wire};
-use crate::generated::storage_rpc::ContextStorageRpcCommand;
-use wanex_system_service::{
-    ActivateContextEpoch, BeginContextEpoch, ContextEpochMutationIdentity,
-    FinishContextEpochGeneration, GetActiveContextEpoch, ListContextEpochs,
-    MarkContextEpochOutputObserved, PruneContextEpochs, SystemService, SystemServiceError,
-};
+use super::wire::{encode_response, take_request};
+use serde_json::{Map, Value};
+use wanex_system_service::{SystemService, SystemServiceError};
 
 pub(super) fn handle_context_request(
     service: &SystemService,
-    request: ContextStorageRpcCommand,
+    command: &str,
+    mut body: Map<String, Value>,
 ) -> Result<String, SystemServiceError> {
-    match request {
-        ContextStorageRpcCommand::BeginContextEpochCommand(command) => {
-            let request: BeginContextEpoch = project_wire(command.request)?;
-            encode_response(service.begin_context_epoch(&request)?)
+    match command {
+        "begin-context-epoch" => {
+            encode_response(service.begin_context_epoch(&take_request(&mut body)?)?)
         }
-        ContextStorageRpcCommand::MarkContextEpochDispatchedCommand(command) => {
-            let request: ContextEpochMutationIdentity = project_wire(command.request)?;
-            encode_response(service.mark_context_epoch_dispatched(&request)?)
+        "mark-context-epoch-dispatched" => {
+            encode_response(service.mark_context_epoch_dispatched(&take_request(&mut body)?)?)
         }
-        ContextStorageRpcCommand::MarkContextEpochOutputObservedCommand(command) => {
-            let request: MarkContextEpochOutputObserved = project_wire(command.request)?;
-            encode_response(service.mark_context_epoch_output_observed(&request)?)
+        "mark-context-epoch-output-observed" => {
+            encode_response(service.mark_context_epoch_output_observed(&take_request(&mut body)?)?)
         }
-        ContextStorageRpcCommand::FinishContextEpochGenerationCommand(command) => {
-            let request: FinishContextEpochGeneration = project_wire(command.request)?;
-            encode_response(service.finish_context_epoch_generation(&request)?)
+        "finish-context-epoch-generation" => {
+            encode_response(service.finish_context_epoch_generation(&take_request(&mut body)?)?)
         }
-        ContextStorageRpcCommand::ActivateContextEpochCommand(command) => {
-            let request: ActivateContextEpoch = project_wire(command.request)?;
-            encode_response(service.activate_context_epoch(&request)?)
+        "activate-context-epoch" => {
+            encode_response(service.activate_context_epoch(&take_request(&mut body)?)?)
         }
-        ContextStorageRpcCommand::PruneContextEpochsCommand(command) => {
-            let request: PruneContextEpochs = project_wire(command.request)?;
-            encode_response(service.prune_context_epochs(&request)?)
+        "prune-context-epochs" => {
+            encode_response(service.prune_context_epochs(&take_request(&mut body)?)?)
         }
-        ContextStorageRpcCommand::ListContextEpochsCommand(command) => {
-            let request: ListContextEpochs = project_wire(command.request)?;
-            encode_response(service.list_context_epochs(&request)?)
+        "list-context-epochs" => {
+            encode_response(service.list_context_epochs(&take_request(&mut body)?)?)
         }
-        ContextStorageRpcCommand::GetActiveContextEpochCommand(command) => {
-            let request: GetActiveContextEpoch = project_wire(command.request)?;
-            encode_response(service.get_active_context_epoch(&request)?)
+        "get-active-context-epoch" => {
+            encode_response(service.get_active_context_epoch(&take_request(&mut body)?)?)
         }
+        other => Err(SystemServiceError::Invariant(format!(
+            "unhandled context RPC command: {other}"
+        ))),
     }
 }

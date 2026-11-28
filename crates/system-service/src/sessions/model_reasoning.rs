@@ -1,5 +1,23 @@
-use super::validation::{binding_string, require_allowed_keys, require_exact_keys};
+use super::validation::binding_string;
 use crate::{Result, SystemServiceError};
+use serde::Deserialize;
+use std::collections::HashSet;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReasoningCapability {
+    kind: String,
+    options: Vec<ReasoningOption>,
+    #[serde(default)]
+    source: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReasoningOption {
+    id: String,
+    value: serde_json::Value,
+}
 
 pub(super) fn validate_model_reasoning(
     model: &serde_json::Map<String, serde_json::Value>,
@@ -18,25 +36,18 @@ pub(super) fn validate_model_reasoning(
             Err(fail())
         };
     };
-    let capability = value.as_object().ok_or_else(fail)?;
-    require_allowed_keys(
-        capability,
-        &["kind", "options", "source"],
-        2,
-        "model.reasoning",
-    )?;
+    let capability: ReasoningCapability =
+        serde_json::from_value(value.clone()).map_err(|_| fail())?;
     if capability
-        .get("source")
+        .source
+        .as_deref()
         .is_some_and(|s| s != "provider" && s != "custom")
     {
         return Err(fail());
     }
-    if capability.get("kind").is_some_and(|s| s == "disabled") {
-        return if capability.get("source").is_some_and(|s| s == "custom")
-            && capability
-                .get("options")
-                .and_then(|v| v.as_array())
-                .is_some_and(|v| v.is_empty())
+    if capability.kind == "disabled" {
+        return if capability.source.as_deref() == Some("custom")
+            && capability.options.is_empty()
             && selection.is_none()
         {
             Ok(())
@@ -44,9 +55,8 @@ pub(super) fn validate_model_reasoning(
             Err(fail())
         };
     }
-    let kind = binding_string(capability, "kind")?;
     let protocol_id = binding_string(protocol, "id")?;
-    let protocol_matches = match kind {
+    let protocol_matches = match capability.kind.as_str() {
         "openai-effort" => {
             protocol_id == "openai-chat-completions" || protocol_id == "openai-responses"
         }
@@ -67,42 +77,39 @@ pub(super) fn validate_model_reasoning(
     {
         return Err(fail());
     }
-    let options = capability
-        .get("options")
-        .and_then(|v| v.as_array())
-        .ok_or_else(fail)?;
-    if options.is_empty() || options.len() > 16 {
+    if capability.options.is_empty() || capability.options.len() > 16 {
         return Err(fail());
     }
-    let token = |s: &str| {
+    let is_token = |s: &str| {
         !s.is_empty()
             && s.len() <= 64
             && s.as_bytes()[0].is_ascii_lowercase()
             && s.bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
     };
-    let mut ids = std::collections::HashSet::new();
-    let mut values = std::collections::HashSet::new();
-    for option in options {
-        let option = option.as_object().ok_or_else(fail)?;
-        require_exact_keys(option, &["id", "value"], "model.reasoning.options[]")?;
-        let id = binding_string(option, "id")?;
-        if !token(id) || id == "default" || !ids.insert(id) {
+    let mut ids = HashSet::new();
+    let mut values = HashSet::new();
+    for option in &capability.options {
+        if !is_token(&option.id) || option.id == "default" || !ids.insert(option.id.as_str()) {
             return Err(fail());
         }
-        let value = option.get("value").ok_or_else(fail)?;
-        if kind.ends_with("budget") {
-            let min = if kind == "anthropic-budget" { 1024 } else { 0 };
-            if !value
+        if capability.kind.ends_with("budget") {
+            let min = if capability.kind == "anthropic-budget" {
+                1024
+            } else {
+                0
+            };
+            if !option
+                .value
                 .as_u64()
                 .is_some_and(|n| (min..=1_048_576).contains(&n))
             {
                 return Err(fail());
             }
-        } else if !value.as_str().is_some_and(token) {
+        } else if !option.value.as_str().is_some_and(is_token) {
             return Err(fail());
         }
-        if !values.insert(value.to_string()) {
+        if !values.insert(option.value.to_string()) {
             return Err(fail());
         }
     }

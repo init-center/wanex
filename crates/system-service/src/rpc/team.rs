@@ -1,123 +1,100 @@
-use super::wire::{encode_response, project_wire};
-use crate::generated::storage_rpc::TeamStorageRpcCommand;
-use wanex_system_service::{
-    AdmitTeamMessage, FailTeamDeliveryMaterialization, ListTeamConversations, ListTeamDeliveries,
-    ListTeamDiscussionRounds, ListTeamMessages, ListTeamParticipants, ListTeamRoutingDecisions,
-    MaterializeTeamDelivery, ProjectTeamDeliveryOutcome, ProvisionTeamConversation,
-    PutTeamConversation, PutTeamParticipant, ReadTeamConversationPage, RouteTeamMessage,
-    SetTeamConversationLead, SystemService, SystemServiceError, UpdateTeamConversationState,
-    UpdateTeamParticipantState,
-};
+use super::wire::{encode_response, take_request, take_str};
+use serde_json::{Map, Value};
+use wanex_system_service::{SystemService, SystemServiceError};
 
 pub(super) fn handle_team_request(
     service: &SystemService,
-    request: TeamStorageRpcCommand,
+    command: &str,
+    mut body: Map<String, Value>,
 ) -> Result<String, SystemServiceError> {
-    match request {
-        TeamStorageRpcCommand::ProvisionTeamConversationCommand(command) => {
-            let request: ProvisionTeamConversation = project_wire(command.request)?;
-            encode_response(service.provision_team_conversation(&request)?)
+    match command {
+        "provision-team-conversation" => {
+            encode_response(service.provision_team_conversation(&take_request(&mut body)?)?)
         }
-        TeamStorageRpcCommand::PutTeamConversationCommand(command) => {
-            let request: PutTeamConversation = project_wire(command.request)?;
-            encode_response(service.put_team_conversation(&request)?)
+        "put-team-conversation" => {
+            encode_response(service.put_team_conversation(&take_request(&mut body)?)?)
         }
-        TeamStorageRpcCommand::GetTeamConversationCommand(command) => {
-            encode_response(service.get_team_conversation(&command.conversation_id)?)
+        "get-team-conversation" => encode_response(
+            service.get_team_conversation(&take_str(&mut body, "conversation_id")?)?,
+        ),
+        "list-team-conversations" => {
+            encode_response(service.list_team_conversations(&take_request(&mut body)?)?)
         }
-        TeamStorageRpcCommand::ListTeamConversationsCommand(command) => {
-            let request: ListTeamConversations = project_wire(command.request)?;
-            encode_response(service.list_team_conversations(&request)?)
+        "update-team-conversation-state" => {
+            encode_response(service.update_team_conversation_state(&take_request(&mut body)?)?)
         }
-        TeamStorageRpcCommand::UpdateTeamConversationStateCommand(command) => {
-            let request: UpdateTeamConversationState = project_wire(command.request)?;
-            encode_response(service.update_team_conversation_state(&request)?)
+        "set-team-conversation-lead" => {
+            encode_response(service.set_team_conversation_lead(&take_request(&mut body)?)?)
         }
-        TeamStorageRpcCommand::SetTeamConversationLeadCommand(command) => {
-            let request: SetTeamConversationLead = project_wire(command.request)?;
-            encode_response(service.set_team_conversation_lead(&request)?)
+        "provision-team-participant" => {
+            encode_response(service.provision_team_participant(&take_request(&mut body)?)?)
         }
-        TeamStorageRpcCommand::ProvisionTeamParticipantCommand(command) => {
-            let request: PutTeamParticipant = project_wire(command.request)?;
-            encode_response(service.provision_team_participant(&request)?)
+        "put-team-participant" => {
+            encode_response(service.put_team_participant(&take_request(&mut body)?)?)
         }
-        TeamStorageRpcCommand::PutTeamParticipantCommand(command) => {
-            let request: PutTeamParticipant = project_wire(command.request)?;
-            encode_response(service.put_team_participant(&request)?)
+        "list-team-participants" => {
+            encode_response(service.list_team_participants(&take_request(&mut body)?)?)
         }
-        TeamStorageRpcCommand::ListTeamParticipantsCommand(command) => {
-            let request: ListTeamParticipants = project_wire(command.request)?;
-            encode_response(service.list_team_participants(&request)?)
+        "update-team-participant-state" => {
+            encode_response(service.update_team_participant_state(&take_request(&mut body)?)?)
         }
-        TeamStorageRpcCommand::UpdateTeamParticipantStateCommand(command) => {
-            let request: UpdateTeamParticipantState = project_wire(command.request)?;
-            encode_response(service.update_team_participant_state(&request)?)
+        "admit-team-message" => {
+            encode_response(service.admit_team_message(&take_request(&mut body)?)?)
         }
-        TeamStorageRpcCommand::AdmitTeamMessageCommand(command) => {
-            let request: AdmitTeamMessage = project_wire(command.request)?;
-            encode_response(service.admit_team_message(&request)?)
+        "get-team-message" => {
+            encode_response(service.get_team_message(&take_str(&mut body, "message_id")?)?)
         }
-        TeamStorageRpcCommand::GetTeamMessageCommand(command) => {
-            encode_response(service.get_team_message(&command.message_id)?)
+        "list-team-messages" => {
+            encode_response(service.list_team_messages(&take_request(&mut body)?)?)
         }
-        TeamStorageRpcCommand::ListTeamMessagesCommand(command) => {
-            let request: ListTeamMessages = project_wire(command.request)?;
-            encode_response(service.list_team_messages(&request)?)
+        "route-team-message" => {
+            encode_response(service.route_team_message(&take_request(&mut body)?)?)
         }
-        TeamStorageRpcCommand::RouteTeamMessageCommand(command) => {
-            let request: RouteTeamMessage = project_wire(command.request)?;
-            encode_response(service.route_team_message(&request)?)
+        "get-team-routing-decision-by-message" => encode_response(
+            service.get_team_routing_decision_by_message(&take_str(&mut body, "message_id")?)?,
+        ),
+        "list-team-routing-decisions" => {
+            encode_response(service.list_team_routing_decisions(&take_request(&mut body)?)?)
         }
-        TeamStorageRpcCommand::GetTeamRoutingDecisionByMessageCommand(command) => {
-            encode_response(service.get_team_routing_decision_by_message(&command.message_id)?)
+        "list-team-deliveries" => {
+            encode_response(service.list_team_deliveries(&take_request(&mut body)?)?)
         }
-        TeamStorageRpcCommand::ListTeamRoutingDecisionsCommand(command) => {
-            let request: ListTeamRoutingDecisions = project_wire(command.request)?;
-            encode_response(service.list_team_routing_decisions(&request)?)
+        "get-team-discussion-round" => {
+            encode_response(service.get_team_discussion_round(&take_str(&mut body, "round_id")?)?)
         }
-        TeamStorageRpcCommand::ListTeamDeliveriesCommand(command) => {
-            let request: ListTeamDeliveries = project_wire(command.request)?;
-            encode_response(service.list_team_deliveries(&request)?)
+        "get-team-delegation-operation" => encode_response(
+            service.get_team_delegation_operation(&take_str(&mut body, "operation_id")?)?,
+        ),
+        "get-team-delegation-operation-by-tool-execution" => encode_response(
+            service.get_team_delegation_operation_by_tool_execution(&take_str(
+                &mut body,
+                "tool_execution_id",
+            )?)?,
+        ),
+        "list-team-delegation-tasks" => encode_response(
+            service.list_team_delegation_tasks(&take_str(&mut body, "operation_id")?)?,
+        ),
+        "list-team-discussion-rounds" => {
+            encode_response(service.list_team_discussion_rounds(&take_request(&mut body)?)?)
         }
-        TeamStorageRpcCommand::GetTeamDiscussionRoundCommand(command) => {
-            encode_response(service.get_team_discussion_round(&command.round_id)?)
+        "read-team-conversation-page" => {
+            encode_response(service.read_team_conversation_page(&take_request(&mut body)?)?)
         }
-        TeamStorageRpcCommand::GetTeamDelegationOperationCommand(command) => {
-            encode_response(service.get_team_delegation_operation(&command.operation_id)?)
+        "get-team-delivery-materialization-context" => encode_response(
+            service
+                .get_team_delivery_materialization_context(&take_str(&mut body, "delivery_id")?)?,
+        ),
+        "materialize-team-delivery" => {
+            encode_response(service.materialize_team_delivery(&take_request(&mut body)?)?)
         }
-        TeamStorageRpcCommand::GetTeamDelegationOperationByToolExecutionCommand(command) => {
-            encode_response(
-                service
-                    .get_team_delegation_operation_by_tool_execution(&command.tool_execution_id)?,
-            )
+        "fail-team-delivery-materialization" => {
+            encode_response(service.fail_team_delivery_materialization(&take_request(&mut body)?)?)
         }
-        TeamStorageRpcCommand::ListTeamDelegationTasksCommand(command) => {
-            encode_response(service.list_team_delegation_tasks(&command.operation_id)?)
+        "project-team-delivery-outcome" => {
+            encode_response(service.project_team_delivery_outcome(&take_request(&mut body)?)?)
         }
-        TeamStorageRpcCommand::ListTeamDiscussionRoundsCommand(command) => {
-            let request: ListTeamDiscussionRounds = project_wire(command.request)?;
-            encode_response(service.list_team_discussion_rounds(&request)?)
-        }
-        TeamStorageRpcCommand::ReadTeamConversationPageCommand(command) => {
-            let request: ReadTeamConversationPage = project_wire(command.request)?;
-            encode_response(service.read_team_conversation_page(&request)?)
-        }
-        TeamStorageRpcCommand::GetTeamDeliveryMaterializationContextCommand(command) => {
-            encode_response(
-                service.get_team_delivery_materialization_context(&command.delivery_id)?,
-            )
-        }
-        TeamStorageRpcCommand::MaterializeTeamDeliveryCommand(command) => {
-            let request: MaterializeTeamDelivery = project_wire(command.request)?;
-            encode_response(service.materialize_team_delivery(&request)?)
-        }
-        TeamStorageRpcCommand::FailTeamDeliveryMaterializationCommand(command) => {
-            let request: FailTeamDeliveryMaterialization = project_wire(command.request)?;
-            encode_response(service.fail_team_delivery_materialization(&request)?)
-        }
-        TeamStorageRpcCommand::ProjectTeamDeliveryOutcomeCommand(command) => {
-            let request: ProjectTeamDeliveryOutcome = project_wire(command.request)?;
-            encode_response(service.project_team_delivery_outcome(&request)?)
-        }
+        other => Err(SystemServiceError::Invariant(format!(
+            "unhandled team RPC command: {other}"
+        ))),
     }
 }

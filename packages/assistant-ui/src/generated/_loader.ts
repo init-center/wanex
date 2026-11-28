@@ -11,7 +11,7 @@ const cache = new Map<string, string>();
  * build directory (`target/browser-assets/assistant-ui/`), eliminating 8.15 MiB
  * of committed generated JS/CSS string literals from source control.
  */
-export function loadBrowserAsset(fileName: "app.js" | "app.css" | "diagram.js"): string {
+export function loadBrowserAsset(fileName: "app.js" | "app.css" | "diagram.js" | "tree-qr.js"): string {
   const cached = cache.get(fileName);
   if (cached !== undefined) return cached;
   const assetPath = resolve(TARGET_ASSETS_DIR, fileName);

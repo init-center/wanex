@@ -73,8 +73,7 @@ export class ProcessWorkspaceSnapshotClient implements WorkspaceSnapshotClient {
     if (operation === "create") {
       if (
         frame.protocol !== PROTOCOL ||
-        frame.kind !== "workspace_snapshot_created" ||
-        Object.keys(frame).length !== 6
+        frame.kind !== "workspace_snapshot_created"
       ) {
         throw new WorkspaceSnapshotHelperError(
           "invalid_protocol",
@@ -85,8 +84,7 @@ export class ProcessWorkspaceSnapshotClient implements WorkspaceSnapshotClient {
     }
     if (
       frame.protocol !== PROTOCOL ||
-      frame.kind !== "workspace_snapshot_released" ||
-      Object.keys(frame).length !== 2
+      frame.kind !== "workspace_snapshot_released"
     ) {
       throw new WorkspaceSnapshotHelperError(
         "invalid_protocol",

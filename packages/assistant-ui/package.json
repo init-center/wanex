@@ -11,6 +11,7 @@
     "./localization": "./src/i18n/shared.ts",
     "./generated/client-script": "./src/generated/client-script.ts",
     "./generated/diagram-script": "./src/generated/diagram-script.ts",
+    "./generated/tree-qr-script": "./src/generated/tree-qr-script.ts",
     "./generated/stylesheet": "./src/generated/stylesheet.ts",
     "./styles.css": "./src/assets/styles.css",
     "./icons": "./src/ui/icons/index.ts",

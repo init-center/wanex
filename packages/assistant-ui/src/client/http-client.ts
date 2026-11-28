@@ -97,13 +97,10 @@ export function createHttpClient(
       },
       ...(params.body === undefined ? {} : { body: JSON.stringify(params.body) }),
     });
-    const payload = await readHostJson<{
-      readonly ok?: boolean;
+    const payload = await readHostJson<HostPayload & {
       readonly kind?: string;
       readonly config?: TConfig;
       readonly readiness?: TReadiness;
-      readonly code?: string;
-      readonly message?: string;
     }>(response);
     if (
       !response.ok ||
@@ -114,7 +111,8 @@ export function createHttpClient(
       const error = hostResponseError(payload, response, params.errorMessage) as Error & {
         code?: string;
       };
-      if (params.attachCode && typeof payload.code === "string") error.code = payload.code;
+      const code = payload.error?.code;
+      if (params.attachCode && typeof code === "string") error.code = code;
       throw error;
     }
     return { kind: params.kind, config: payload.config, readiness: payload.readiness };
@@ -275,14 +273,11 @@ export function createHttpClient(
               },
               body: request.content as BodyInit,
             });
-            const payload = await readHostJson<{
-              readonly ok?: boolean;
+            const payload = await readHostJson<HostPayload & {
               readonly kind?: string;
               readonly text?: string;
               readonly modelId?: string;
               readonly providerId?: string;
-              readonly code?: string;
-              readonly message?: string;
             }>(response);
             if (
               !response.ok ||
@@ -296,7 +291,8 @@ export function createHttpClient(
                 response,
                 "Audio transcription failed",
               ) as Error & { code?: string };
-              if (typeof payload.code === "string") error.code = payload.code;
+              const code = payload.error?.code;
+              if (typeof code === "string") error.code = code;
               throw error;
             }
             return {
@@ -351,17 +347,14 @@ export function createHttpClient(
               ...(callOptions?.signal === undefined ? {} : { signal: callOptions.signal }),
             });
             if (!response.ok) {
-              const payload = await readHostJson<{
-                readonly ok?: boolean;
-                readonly code?: string;
-                readonly message?: string;
-              }>(response);
+              const payload = await readHostJson<HostPayload>(response);
               const error = hostResponseError(
                 payload,
                 response,
                 "Speech synthesis failed",
               ) as Error & { code?: string };
-              if (typeof payload.code === "string") error.code = payload.code;
+              const code = payload.error?.code;
+              if (typeof code === "string") error.code = code;
               throw error;
             }
             const content = new Uint8Array(await response.arrayBuffer());

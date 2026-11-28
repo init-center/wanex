@@ -37,6 +37,13 @@ try {
     fileName: "diagram.js",
     format: "es",
   });
+  const treeQr = await buildBrowser({
+    root: packageRoot,
+    entry: join(packageRoot, "src/client/tree-qr-entry.ts"),
+    outDir: output,
+    fileName: "tree-qr.js",
+    format: "es",
+  });
   const appJs =
     browser.output.find((file) => file.fileName === "app.js").text +
     "\n" +
@@ -45,7 +52,10 @@ try {
   const diagramJs =
     (await browserLicenseNotices(diagram.modules, packageRoot)) +
     diagram.output.find((file) => file.fileName === "diagram.js").text;
-  if (appJs.length === 0 || appCss.length === 0 || diagramJs.length === 0) {
+  const treeQrJs =
+    (await browserLicenseNotices(treeQr.modules, packageRoot)) +
+    treeQr.output.find((file) => file.fileName === "tree-qr.js").text;
+  if (appJs.length === 0 || appCss.length === 0 || diagramJs.length === 0 || treeQrJs.length === 0) {
     throw new Error("Assistant UI browser build produced an empty asset");
   }
   // Write atomically into the gitignored target/ build directory so consumers
@@ -55,6 +65,7 @@ try {
     ["app.js", appJs],
     ["app.css", appCss],
     ["diagram.js", diagramJs],
+    ["tree-qr.js", treeQrJs],
   ];
   await Promise.all(
     files.map(async ([fileName, content]) => {

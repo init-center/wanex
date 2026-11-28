@@ -35,6 +35,7 @@ export class HttpStorageWireTransport implements StorageWireTransport {
       })
 
       if (!response.ok) {
+        await response.body?.cancel().catch(() => {})
         throw new StorageTransportError(
           `remote storage request failed with HTTP ${response.status}`,
           { code: "remote_http_status" }
@@ -44,10 +45,10 @@ export class HttpStorageWireTransport implements StorageWireTransport {
       try {
         const value: unknown = await response.json()
         return value
-      } catch {
+      } catch (error) {
         throw new StorageTransportError(
           "remote storage returned invalid JSON",
-          { code: "remote_http_invalid_json" }
+          { code: "remote_http_invalid_json", cause: error }
         )
       }
     } catch (error) {
@@ -56,11 +57,13 @@ export class HttpStorageWireTransport implements StorageWireTransport {
       }
       if (controller.signal.aborted) {
         throw new StorageTransportError("remote storage request timed out", {
-          code: "remote_http_timeout"
+          code: "remote_http_timeout",
+          cause: error
         })
       }
       throw new StorageTransportError("remote storage network request failed", {
-        code: "remote_http_network"
+        code: "remote_http_network",
+        cause: error
       })
     } finally {
       clearTimeout(timeout)

@@ -3,10 +3,17 @@ import type { ProviderError, ProviderErrorEvent } from "./types.js"
 export class ProviderStreamError extends Error {
   readonly detail: ProviderError & { readonly outputObserved: boolean }
 
-  constructor(error: ProviderError, outputObserved: boolean) {
-    super(error.message)
+  constructor(error: ProviderError, outputObserved: boolean, cause?: unknown) {
+    super(error.message, cause === undefined ? undefined : { cause })
     this.name = "ProviderStreamError"
     this.detail = { ...error, outputObserved }
+  }
+}
+
+export class MissingRequiredProviderStateError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "MissingRequiredProviderStateError"
   }
 }
 

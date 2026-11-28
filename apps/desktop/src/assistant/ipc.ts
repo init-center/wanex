@@ -3,7 +3,8 @@ import {
   parseUsageSummaryInput,
   parseWorkspaceFileSearchInput,
 } from "@wanex/assistant-ui";
-import { assertOwnedMainFrame, isOwnedMainFrame, type IpcSenderEvent } from "../ipc-guard.js";
+import { isOwnedMainFrame, type IpcSenderEvent } from "../ipc-guard.js";
+import { createDesktopIpcRegistry } from "../ipc-registry.js";
 import { isDesktopServerProfileId } from "../server/profile.js";
 import {
   DESKTOP_ASSISTANT_IPC,
@@ -42,29 +43,34 @@ export function installDesktopAssistantIpc(options: {
   readonly isOpenExternalAuthorized?: (event: DesktopAssistantIpcEvent) => boolean;
   readonly openExternalUrl: (url: string) => Promise<void>;
 }): () => void {
-  options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.readNavigation, async (event) => {
-    assertOwnedMainFrame(options.getWindow(), event, ASSISTANT_OWNER_ERROR);
-    return options.owner.readNavigation();
-  });
-  options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.writeNavigation, async (event, value) => {
-    assertOwnedMainFrame(options.getWindow(), event, ASSISTANT_OWNER_ERROR);
+  const registry = createDesktopIpcRegistry(options.ipcMain);
+  const owned = (
+    channel: string,
+    handler: (value: unknown) => Promise<unknown> | unknown,
+  ): void => {
+    registry.handleOwned(
+      channel,
+      options.getWindow,
+      ASSISTANT_OWNER_ERROR,
+      (_event, _window, value) => handler(value),
+    );
+  };
+
+  owned(DESKTOP_ASSISTANT_IPC.readNavigation, () => options.owner.readNavigation());
+  owned(DESKTOP_ASSISTANT_IPC.writeNavigation, async (value) => {
     await options.owner.writeNavigation(sanitizeNavigationState(value));
   });
-  options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.connectServer, async (event, value) => {
-    assertOwnedMainFrame(options.getWindow(), event, ASSISTANT_OWNER_ERROR);
+  owned(DESKTOP_ASSISTANT_IPC.connectServer, async (value) => {
     const request = requireRecord(value, ["profileId"]);
     return await options.owner.connectServer({ profileId: requireProfileId(request.profileId) });
   });
-  options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.disconnectServer, async (event, value) => {
-    assertOwnedMainFrame(options.getWindow(), event, ASSISTANT_OWNER_ERROR);
+  owned(DESKTOP_ASSISTANT_IPC.disconnectServer, async (value) => {
     await options.owner.disconnectServer(requireGeneration(value));
   });
-  options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.readSnapshot, async (event, value) => {
-    assertOwnedMainFrame(options.getWindow(), event, ASSISTANT_OWNER_ERROR);
+  owned(DESKTOP_ASSISTANT_IPC.readSnapshot, async (value) => {
     return await options.owner.readSnapshot(requireGeneration(value));
   });
-  options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.readConversation, async (event, value) => {
-    assertOwnedMainFrame(options.getWindow(), event, ASSISTANT_OWNER_ERROR);
+  owned(DESKTOP_ASSISTANT_IPC.readConversation, (value) => {
     const request = requireRecord(value, ["generation", "sessionId"]);
     if (options.owner.readConversation === undefined) throw new Error("Conversation read is invalid");
     return options.owner.readConversation({
@@ -72,8 +78,7 @@ export function installDesktopAssistantIpc(options: {
       sessionId: requireIdentity(request.sessionId, "session ID"),
     });
   });
-  options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.searchConversations, async (event, value) => {
-    assertOwnedMainFrame(options.getWindow(), event, ASSISTANT_OWNER_ERROR);
+  owned(DESKTOP_ASSISTANT_IPC.searchConversations, (value) => {
     const { generation, input } = splitGenerationInput(value);
     const parsed = parseConversationSearchInput(input);
     if (!parsed.ok) throw new Error(parsed.error.message);
@@ -82,16 +87,14 @@ export function installDesktopAssistantIpc(options: {
     }
     return options.owner.searchConversations({ generation, ...parsed.value });
   });
-  options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.readUsageSummary, async (event, value) => {
-    assertOwnedMainFrame(options.getWindow(), event, ASSISTANT_OWNER_ERROR);
+  owned(DESKTOP_ASSISTANT_IPC.readUsageSummary, (value) => {
     const { generation, input } = splitGenerationInput(value);
     const parsed = parseUsageSummaryInput(input);
     if (!parsed.ok) throw new Error(parsed.error.message);
     if (options.owner.readUsageSummary === undefined) throw new Error("Usage summary is invalid");
     return options.owner.readUsageSummary({ generation, ...parsed.value });
   });
-  options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.searchWorkspaceFiles, async (event, value) => {
-    assertOwnedMainFrame(options.getWindow(), event, ASSISTANT_OWNER_ERROR);
+  owned(DESKTOP_ASSISTANT_IPC.searchWorkspaceFiles, (value) => {
     const { generation, input } = splitGenerationInput(value);
     const parsed = parseWorkspaceFileSearchInput(input);
     if (!parsed.ok) throw new Error(parsed.error.message);
@@ -100,20 +103,17 @@ export function installDesktopAssistantIpc(options: {
     }
     return options.owner.searchWorkspaceFiles({ generation, ...parsed.value });
   });
-  options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.dispatchAction, async (event, value) => {
-    assertOwnedMainFrame(options.getWindow(), event, ASSISTANT_OWNER_ERROR);
+  owned(DESKTOP_ASSISTANT_IPC.dispatchAction, async (value) => {
     const request = requireActionRequest(value);
     return await options.owner.dispatchAction(request);
   });
-  options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.uploadAttachment, async (event, value) => {
-    assertOwnedMainFrame(options.getWindow(), event, ASSISTANT_OWNER_ERROR);
+  owned(DESKTOP_ASSISTANT_IPC.uploadAttachment, async (value) => {
     if (!isDesktopAssistantAttachmentUploadRequest(value)) {
       throw new Error("Assistant attachment upload request is invalid");
     }
     return await options.owner.uploadAttachment(value);
   });
-  options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.prepareResourceDelivery, async (event, value) => {
-    assertOwnedMainFrame(options.getWindow(), event, ASSISTANT_OWNER_ERROR);
+  owned(DESKTOP_ASSISTANT_IPC.prepareResourceDelivery, async (value) => {
     const request = requireRecord(
       value,
       ["generation", "resourceId", "sha256", "purpose"],
@@ -132,8 +132,7 @@ export function installDesktopAssistantIpc(options: {
         : { sessionId: requireIdentity(request.sessionId, "session ID") }),
     });
   });
-  options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.releaseResourceDelivery, async (event, value) => {
-    assertOwnedMainFrame(options.getWindow(), event, ASSISTANT_OWNER_ERROR);
+  owned(DESKTOP_ASSISTANT_IPC.releaseResourceDelivery, async (value) => {
     const request = requireRecord(value, ["generation", "delivery"]);
     if (
       typeof request.delivery !== "object" ||
@@ -144,7 +143,6 @@ export function installDesktopAssistantIpc(options: {
     }
     const delivery = request.delivery as Record<string, unknown>;
     if (
-      Object.keys(delivery).length !== 2 ||
       delivery.kind !== "web.resource-delivery" ||
       typeof delivery.url !== "string"
     ) {
@@ -155,7 +153,7 @@ export function installDesktopAssistantIpc(options: {
       delivery: { kind: "web.resource-delivery", url: delivery.url },
     });
   });
-  options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.openExternalUrl, async (event, value) => {
+  registry.handleCustom(DESKTOP_ASSISTANT_IPC.openExternalUrl, async (event, value) => {
     if (
       !isOwnedMainFrame(options.getWindow(), event) &&
       !options.isOpenExternalAuthorized?.(event)
@@ -176,20 +174,7 @@ export function installDesktopAssistantIpc(options: {
 
   return () => {
     removeOwnerListener();
-    options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.readNavigation);
-    options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.writeNavigation);
-    options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.connectServer);
-    options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.disconnectServer);
-    options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.readSnapshot);
-    options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.readConversation);
-    options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.searchConversations);
-    options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.readUsageSummary);
-    options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.searchWorkspaceFiles);
-    options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.dispatchAction);
-    options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.uploadAttachment);
-    options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.prepareResourceDelivery);
-    options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.releaseResourceDelivery);
-    options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.openExternalUrl);
+    registry.dispose();
   };
 }
 

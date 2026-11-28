@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from "vite-plus/test"
 import {
+  HttpStorageWireTransport,
   ProtocolStorageTransport,
   STORAGE_RPC_SCHEMA_SHA256,
   StorageTransportError,
   type StorageRpcRequestEnvelope,
   type StorageWireTransport
 } from "../src/index.js"
+import { runJsonCommand } from "../src/transport-local-command.js"
 
 describe("storage RPC protocol transport", () => {
   it("wraps and correlates one-shot commands without a second handshake process", async () => {
@@ -197,6 +199,86 @@ describe("storage RPC protocol transport", () => {
     } satisfies Partial<StorageTransportError>)
     expect(commands).toEqual(["rpc-describe"])
     expect(close).toHaveBeenCalledTimes(1)
+  })
+
+  it("accepts forward-compatible extra fields on protocol envelopes and descriptors", async () => {
+    const wire: StorageWireTransport = {
+      async exchange(request) {
+        if (request.request.command === "rpc-describe") {
+          return {
+            ...success(request.request_id, { ...descriptor(), future_meta: "ok" }),
+            extra_envelope_field: true
+          }
+        }
+        return { ...success(request.request_id, { ok: true }), extra_envelope_field: true }
+      }
+    }
+    const transport = new ProtocolStorageTransport(wire, {
+      negotiation: "remote",
+      createRequestId: () => "rpc_forward"
+    })
+    await expect(transport.call({ command: "doctor" })).resolves.toMatchObject({ ok: true })
+  })
+
+  it("cancels unread error bodies and preserves error causes in HttpStorageWireTransport", async () => {
+    const cancel = vi.fn(async () => undefined)
+    const statusTransport = new HttpStorageWireTransport({
+      endpoint: "http://fixture.invalid/rpc",
+      token: "tok",
+      fetchImpl: (async () => ({
+        ok: false,
+        status: 503,
+        body: { cancel },
+        json: async () => ({})
+      })) as unknown as typeof fetch
+    })
+    await expect(
+      statusTransport.exchange({
+        storage_rpc_version: 1,
+        request_id: "req_1",
+        request: { command: "doctor" }
+      })
+    ).rejects.toMatchObject({ code: "remote_http_status" })
+    expect(cancel).toHaveBeenCalledTimes(1)
+
+    const rootCause = new SyntaxError("unexpected token")
+    const badJsonTransport = new HttpStorageWireTransport({
+      endpoint: "http://fixture.invalid/rpc",
+      token: "tok",
+      fetchImpl: (async () => ({
+        ok: true,
+        status: 200,
+        body: null,
+        json: async () => {
+          throw rootCause
+        }
+      })) as unknown as typeof fetch
+    })
+    const err = await badJsonTransport
+      .exchange({
+        storage_rpc_version: 1,
+        request_id: "req_2",
+        request: { command: "doctor" }
+      })
+      .catch((error: unknown) => error)
+    expect(err).toBeInstanceOf(StorageTransportError)
+    expect((err as StorageTransportError).code).toBe("remote_http_invalid_json")
+    expect((err as Error).cause).toBe(rootCause)
+  })
+
+  it("times out stalled one-shot commands cleanly", async () => {
+    await expect(
+      runJsonCommand(
+        process.execPath,
+        ["-e", "setTimeout(() => {}, 10_000)", "--"],
+        "/tmp",
+        { command: "doctor" },
+        80
+      )
+    ).rejects.toMatchObject({
+      name: "StorageTransportError",
+      code: "local_oneshot_timeout"
+    })
   })
 })
 

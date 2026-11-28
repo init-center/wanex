@@ -10,7 +10,6 @@
     ".": "./src/index.ts",
     "./application": "./src/application/index.ts",
     "./application/workspace": "./src/application/workspace.ts",
-    "./desktop-host": "./src/desktop/index.ts",
     "./system-service": "./src/native/system-service.ts",
     "./web-host": "./src/web-host/index.ts"
   },

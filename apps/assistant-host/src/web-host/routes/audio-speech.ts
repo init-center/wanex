@@ -4,6 +4,7 @@ import {
   type LocalAudioSpeechPort,
   type SaveAudioSpeechConfigRequest,
 } from "../../provider/audio-speech.js"
+import { WebHostHttpError } from "../http-error.js"
 import { readJsonBody } from "../request-body.js"
 import { sendJson, setWebSecurityHeaders } from "../response.js"
 
@@ -38,20 +39,35 @@ function parseSaveRequest(raw: unknown): SaveAudioSpeechConfigRequest {
 }
 
 function sendSpeechError(response: ServerResponse, error: unknown): void {
+  if (error instanceof WebHostHttpError) {
+    sendJson(response, error.statusCode, {
+      ok: false,
+      kind: "web.audio-speech-error",
+      error: {
+        code: error.code,
+        message: error.message,
+      },
+    })
+    return
+  }
   if (error instanceof LocalAudioSpeechError) {
     sendJson(response, error.statusCode, {
       ok: false,
       kind: "web.audio-speech-error",
-      code: error.code,
-      message: error.message,
+      error: {
+        code: error.code,
+        message: error.message,
+      },
     })
     return
   }
   sendJson(response, 500, {
     ok: false,
     kind: "web.audio-speech-error",
-    code: "provider_failed",
-    message: error instanceof Error ? error.message : "Speech synthesis failed.",
+    error: {
+      code: "provider_failed",
+      message: error instanceof Error ? error.message : "Speech synthesis failed.",
+    },
   })
 }
 

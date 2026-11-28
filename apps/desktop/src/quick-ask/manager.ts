@@ -3,6 +3,7 @@ import {
   isOwnedMainFrameWebContents,
   type IpcSenderEvent,
 } from "../ipc-guard.js";
+import { createDesktopIpcRegistry } from "../ipc-registry.js";
 import {
   DESKTOP_QUICK_ASK_IPC,
   clampQuickAskHeight,
@@ -273,56 +274,46 @@ export function installDesktopQuickAskIpc(options: {
     }
   }
 
-  options.ipcMain.handle(DESKTOP_QUICK_ASK_IPC.captureRegion, async (event) => {
+  const registry = createDesktopIpcRegistry(options.ipcMain);
+
+  registry.handleCustom(DESKTOP_QUICK_ASK_IPC.captureRegion, async (event) => {
     assertAuthorized(event);
     return await options.manager.captureRegion();
   });
 
-  options.ipcMain.handle(DESKTOP_QUICK_ASK_IPC.openScreenPermissionSettings, async (event) => {
+  registry.handleCustom(DESKTOP_QUICK_ASK_IPC.openScreenPermissionSettings, async (event) => {
     assertAuthorized(event);
     await options.openScreenPermissionSettings();
   });
 
-  options.ipcMain.handle(DESKTOP_QUICK_ASK_IPC.toggle, async (event) => {
+  registry.handleCustom(DESKTOP_QUICK_ASK_IPC.toggle, async (event) => {
     assertAuthorized(event);
     await options.manager.toggle();
   });
 
-  options.ipcMain.handle(DESKTOP_QUICK_ASK_IPC.hide, async (event) => {
+  registry.handleCustom(DESKTOP_QUICK_ASK_IPC.hide, (event) => {
     assertQuickAskOnly(event);
     options.manager.hide();
   });
 
-  options.ipcMain.handle(DESKTOP_QUICK_ASK_IPC.resize, async (event, height) => {
+  registry.handleCustom(DESKTOP_QUICK_ASK_IPC.resize, (event, height) => {
     assertQuickAskOnly(event);
     if (typeof height !== "number") return false;
     return options.manager.resize(height, event.sender);
   });
 
-  options.ipcMain.handle(DESKTOP_QUICK_ASK_IPC.openInMainWindow, async (event, sessionId) => {
+  registry.handleCustom(DESKTOP_QUICK_ASK_IPC.openInMainWindow, (event, sessionId) => {
     assertQuickAskOnly(event);
     const value = typeof sessionId === "string" ? sessionId : undefined;
     return options.manager.openInMainWindow(value, event.sender);
   });
 
-  options.ipcMain.handle(DESKTOP_QUICK_ASK_IPC.consumePendingCapture, async (event) => {
+  registry.handleCustom(DESKTOP_QUICK_ASK_IPC.consumePendingCapture, (event) => {
     assertQuickAskOnly(event);
     return options.manager.consumePendingCapture(event.sender);
   });
 
-  const invokeChannels = [
-    DESKTOP_QUICK_ASK_IPC.captureRegion,
-    DESKTOP_QUICK_ASK_IPC.openScreenPermissionSettings,
-    DESKTOP_QUICK_ASK_IPC.toggle,
-    DESKTOP_QUICK_ASK_IPC.hide,
-    DESKTOP_QUICK_ASK_IPC.resize,
-    DESKTOP_QUICK_ASK_IPC.openInMainWindow,
-    DESKTOP_QUICK_ASK_IPC.consumePendingCapture,
-  ] as const;
-
   return () => {
-    for (const channel of invokeChannels) {
-      options.ipcMain.removeHandler(channel);
-    }
+    registry.dispose();
   };
 }

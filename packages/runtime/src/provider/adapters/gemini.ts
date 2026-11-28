@@ -2,7 +2,7 @@ import { reasoningRequestFields } from "../reasoning.js"
 import type { JsonValue, ModelDescriptor } from "@wanex/protocol"
 import { randomUUID } from "node:crypto"
 import { ProviderStreamError, providerStreamFailureEvent, providerErrorEvent } from "../errors.js"
-import { globalProviderFetch, type ProviderFetch } from "../http.js"
+import { globalProviderFetch, parseRetryAfter, type ProviderFetch } from "../http.js"
 import { decodeImageOutput, IMAGE_OUTPUT_LIMITS, validateImageOutput } from "../image-output.js"
 import { assertConversationModelSupported } from "../model-descriptor.js"
 import { geminiReplay } from "./gemini/replay.js"
@@ -38,6 +38,16 @@ export class GeminiAdapter implements ProviderAdapter {
   }
 
   async *stream(request: ProviderRequest): AsyncIterable<ProviderEvent> {
+    if (request.signal?.aborted === true) {
+      yield providerErrorEvent({
+        providerId: this.providerId,
+        modelId: this.model.id,
+        error: new Error("aborted"),
+        phase: "request",
+        signalAborted: true
+      })
+      return
+    }
     const toolRequest = geminiToolRequest(this.model, request)
     const contents = this.buildReplayMessages(request.messages)
     const system = request.messages.filter((message) => message.role === "system").flatMap((message) =>
@@ -65,10 +75,12 @@ export class GeminiAdapter implements ProviderAdapter {
       // Error bodies can echo inline data or credentials. Close without exposing them.
       if (response.body !== null) await response.body[Symbol.asyncIterator]().return?.()
       const status = response.status
+      const retryAfterMs = parseRetryAfter(response.headers?.get("retry-after"))
       yield { type: "error", error: { providerId: this.providerId, modelId: this.model.id,
         phase: "request", statusCode: status, message: `Gemini request failed (${status})`,
-        category: status === 401 ? "authentication" : status === 403 ? "authorization" : status === 429 ? "rate_limit" : status >= 500 ? "server" : "invalid_request",
-        retryable: status === 408 || status === 429 || status >= 500 } }
+        category: status === 401 ? "authentication" : status === 403 ? "authorization" : status === 404 ? "not_found" : status === 409 ? "conflict" : status === 429 ? "rate_limit" : status >= 500 ? "server" : "invalid_request",
+        retryable: status === 408 || status === 409 || status === 429 || status >= 500,
+        ...(retryAfterMs === undefined ? {} : { retryAfterMs }) } }
       return
     }
     let observed = false
@@ -175,8 +187,10 @@ export class GeminiAdapter implements ProviderAdapter {
     } catch (error) {
       const failure = providerStreamFailureEvent({ providerId: this.providerId, modelId: this.model.id,
         error, ...(request.signal === undefined ? {} : { signalAborted: request.signal.aborted }) })
-      throw new ProviderStreamError({ ...failure.error,
-        message: "Gemini stream is incomplete or contains unsupported output" }, observed)
+      const message = failure.error.category === "aborted"
+        ? failure.error.message
+        : "Gemini stream is incomplete or contains unsupported output"
+      throw new ProviderStreamError({ ...failure.error, message }, observed, error)
     }
   }
 }

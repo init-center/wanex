@@ -8,6 +8,7 @@ import type { WebWindowChrome } from "./window-chrome.js";
 export const CLIENT_SCRIPT_PATH = "/assets/app.js";
 export const STYLESHEET_PATH = "/assets/app.css";
 export const DIAGRAM_SCRIPT_PATH = "/assets/diagram.js";
+export const TREE_QR_SCRIPT_PATH = "/assets/tree-qr.js";
 
 export interface DocumentOptions {
   readonly requestPath: string;

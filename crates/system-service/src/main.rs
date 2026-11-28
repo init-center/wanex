@@ -141,6 +141,14 @@ fn parse_args() -> Result<CliArgs, SystemServiceError> {
     parse_args_from(env::args().skip(1))
 }
 
+fn next_value(
+    args: &mut impl Iterator<Item = String>,
+    flag: &str,
+) -> Result<String, SystemServiceError> {
+    args.next()
+        .ok_or_else(|| SystemServiceError::InvalidInput(format!("missing value for {flag}")))
+}
+
 fn parse_args_from(args: impl IntoIterator<Item = String>) -> Result<CliArgs, SystemServiceError> {
     let mut args = args.into_iter();
     let mut store_dir: Option<PathBuf> = None;
@@ -152,10 +160,10 @@ fn parse_args_from(args: impl IntoIterator<Item = String>) -> Result<CliArgs, Sy
     let mut workspace_snapshot = false;
     let mut snapshot_parent: Option<PathBuf> = None;
     let mut snapshot_isolation: Option<String> = None;
-    let mut snapshot_git = String::from("git");
+    let mut snapshot_git: Option<String> = None;
     let mut snapshot_release = false;
-    let mut snapshot_root_device = None;
-    let mut snapshot_root_inode = None;
+    let mut snapshot_root_device: Option<String> = None;
+    let mut snapshot_root_inode: Option<String> = None;
     let mut snapshot_base_revision: Option<String> = None;
     let mut workspace_child = false;
     let mut workspace_child_sandbox_exec = false;
@@ -163,106 +171,99 @@ fn parse_args_from(args: impl IntoIterator<Item = String>) -> Result<CliArgs, Sy
     let mut sandbox_terminal = false;
     let mut exec_argv: Option<Vec<String>> = None;
     let mut serve = false;
+
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--store" => {
-                let Some(path) = args.next() else {
-                    return Err(SystemServiceError::InvalidLogicalPath(
-                        "missing value for --store".to_string(),
-                    ));
-                };
-                store_dir = Some(PathBuf::from(path));
-            }
-            "--serve" => {
-                serve = true;
-            }
+            "--store" => store_dir = Some(PathBuf::from(next_value(&mut args, "--store")?)),
+            "--serve" => serve = true,
             "--workspace-lock" => {
-                let Some(path) = args.next() else {
-                    return Err(SystemServiceError::InvalidLogicalPath(
-                        "missing value for --workspace-lock".to_string(),
-                    ));
-                };
-                workspace_lock = Some(PathBuf::from(path));
+                workspace_lock = Some(PathBuf::from(next_value(&mut args, "--workspace-lock")?))
             }
             "--inspect-only" => inspect_only = true,
-            "--workspace-transaction" => {
-                workspace_transaction = true;
-            }
-            "--root" => {
-                let Some(path) = args.next() else {
-                    return Err(SystemServiceError::InvalidLogicalPath(
-                        "missing value for --root".to_string(),
-                    ));
-                };
-                workspace_root = Some(PathBuf::from(path));
-            }
-            "--transaction" => {
-                let Some(id) = args.next() else {
-                    return Err(SystemServiceError::InvalidLogicalPath(
-                        "missing value for --transaction".to_string(),
-                    ));
-                };
-                transaction_id = Some(id);
-            }
+            "--workspace-transaction" => workspace_transaction = true,
+            "--root" => workspace_root = Some(PathBuf::from(next_value(&mut args, "--root")?)),
+            "--transaction" => transaction_id = Some(next_value(&mut args, "--transaction")?),
             "--workspace-snapshot" => workspace_snapshot = true,
             "--workspace-child" => workspace_child = true,
             "--workspace-child-sandbox-exec" => workspace_child_sandbox_exec = true,
-            "--sandbox-json" => {
-                let Some(json) = args.next() else {
-                    return Err(SystemServiceError::InvalidInput(
-                        "missing value for --sandbox-json".to_string(),
-                    ));
-                };
-                sandbox_json = Some(json);
-            }
+            "--sandbox-json" => sandbox_json = Some(next_value(&mut args, "--sandbox-json")?),
             "--terminal" => sandbox_terminal = true,
             "--" if workspace_child_sandbox_exec => {
                 exec_argv = Some(args.collect());
                 break;
             }
             "--worktree-parent" => {
-                let Some(path) = args.next() else {
-                    return Err(SystemServiceError::InvalidLogicalPath(
-                        "missing value for --worktree-parent".to_string(),
-                    ));
-                };
-                snapshot_parent = Some(PathBuf::from(path));
+                snapshot_parent = Some(PathBuf::from(next_value(&mut args, "--worktree-parent")?))
             }
-            "--isolation" => {
-                let Some(id) = args.next() else {
-                    return Err(SystemServiceError::InvalidLogicalPath(
-                        "missing value for --isolation".to_string(),
-                    ));
-                };
-                snapshot_isolation = Some(id);
-            }
-            "--git" => {
-                let Some(path) = args.next() else {
-                    return Err(SystemServiceError::InvalidLogicalPath(
-                        "missing value for --git".to_string(),
-                    ));
-                };
-                snapshot_git = path;
-            }
+            "--isolation" => snapshot_isolation = Some(next_value(&mut args, "--isolation")?),
+            "--git" => snapshot_git = Some(next_value(&mut args, "--git")?),
             "--release" => snapshot_release = true,
-            "--base-revision" => snapshot_base_revision = args.next(),
-            "--root-device" => snapshot_root_device = args.next(),
-            "--root-inode" => snapshot_root_inode = args.next(),
+            "--base-revision" => {
+                snapshot_base_revision = Some(next_value(&mut args, "--base-revision")?)
+            }
+            "--root-device" => snapshot_root_device = Some(next_value(&mut args, "--root-device")?),
+            "--root-inode" => snapshot_root_inode = Some(next_value(&mut args, "--root-inode")?),
             _ => {
-                return Err(SystemServiceError::InvalidLogicalPath(format!(
+                return Err(SystemServiceError::InvalidInput(format!(
                     "unknown argument: {arg}"
                 )));
             }
         }
     }
+
+    let has_snapshot_only_flags = snapshot_parent.is_some()
+        || snapshot_isolation.is_some()
+        || snapshot_git.is_some()
+        || snapshot_release
+        || snapshot_base_revision.is_some()
+        || snapshot_root_device.is_some()
+        || snapshot_root_inode.is_some();
+    let has_sandbox_exec_only_flags =
+        sandbox_json.is_some() || sandbox_terminal || exec_argv.is_some();
+
+    let mode_count = usize::from(store_dir.is_some())
+        + usize::from(workspace_lock.is_some())
+        + usize::from(workspace_transaction)
+        + usize::from(workspace_snapshot)
+        + usize::from(workspace_child)
+        + usize::from(workspace_child_sandbox_exec);
+    if mode_count != 1 {
+        if workspace_child_sandbox_exec && mode_count > 1 {
+            return Err(SystemServiceError::InvalidInput(
+                "--workspace-child-sandbox-exec cannot be combined with other modes".to_string(),
+            ));
+        }
+        return Err(usage_error());
+    }
+
+    if inspect_only && !workspace_transaction {
+        return Err(SystemServiceError::InvalidInput(
+            "--inspect-only requires --workspace-transaction".into(),
+        ));
+    }
+    if has_snapshot_only_flags && !workspace_snapshot {
+        return Err(SystemServiceError::InvalidInput(
+            "snapshot flags require --workspace-snapshot".into(),
+        ));
+    }
+    if has_sandbox_exec_only_flags && !workspace_child_sandbox_exec {
+        return Err(SystemServiceError::InvalidInput(
+            "sandbox exec flags require --workspace-child-sandbox-exec".into(),
+        ));
+    }
+    if serve && store_dir.is_none() {
+        return Err(SystemServiceError::InvalidInput(
+            if workspace_lock.is_some() {
+                "--serve cannot be combined with --workspace-lock"
+            } else {
+                "--serve requires --store"
+            }
+            .to_string(),
+        ));
+    }
+
     if workspace_child_sandbox_exec {
-        if store_dir.is_some()
-            || workspace_lock.is_some()
-            || workspace_transaction
-            || workspace_snapshot
-            || workspace_child
-            || serve
-        {
+        if workspace_root.is_some() || transaction_id.is_some() {
             return Err(SystemServiceError::InvalidInput(
                 "--workspace-child-sandbox-exec cannot be combined with other modes".to_string(),
             ));
@@ -285,89 +286,100 @@ fn parse_args_from(args: impl IntoIterator<Item = String>) -> Result<CliArgs, Sy
             args: argv.collect(),
         });
     }
-    if inspect_only && !workspace_transaction {
-        return Err(SystemServiceError::InvalidInput(
-            "--inspect-only requires --workspace-transaction".into(),
-        ));
+
+    if let Some(store_dir) = store_dir {
+        if workspace_root.is_some() || transaction_id.is_some() {
+            return Err(usage_error());
+        }
+        return Ok(CliArgs::Storage { store_dir, serve });
     }
-    match (
-        store_dir,
-        workspace_lock,
-        workspace_transaction,
-        workspace_root,
-        transaction_id,
-    ) {
-        (Some(store_dir), None, false, None, None)
-            if !workspace_snapshot && !workspace_child =>
-        {
-            Ok(CliArgs::Storage { store_dir, serve })
+
+    if let Some(lock_path) = workspace_lock {
+        if workspace_root.is_some() || transaction_id.is_some() {
+            return Err(usage_error());
         }
-        (None, Some(lock_path), false, None, None)
-            if !serve
-                && !workspace_snapshot
-                && !workspace_child
-                && lock_path.is_absolute() =>
-        {
-            Ok(CliArgs::WorkspaceLock { lock_path })
+        if !lock_path.is_absolute() {
+            return Err(SystemServiceError::InvalidInput(
+                "workspace lock path must be absolute".to_string(),
+            ));
         }
-        (None, None, true, Some(root), Some(transaction_id))
-            if !serve
-                && !workspace_snapshot
-                && !workspace_child
-                && root.is_absolute()
-                && !transaction_id.is_empty() =>
-        {
-            Ok(CliArgs::WorkspaceTransaction {
-                root,
-                transaction_id,
-                inspect_only,
-            })
-        }
-        (None, None, false, Some(root), None) if workspace_snapshot && !workspace_child => {
-            let Some(worktree_parent) = snapshot_parent else {
-                return Err(SystemServiceError::InvalidLogicalPath(
-                    "workspace snapshot requires --worktree-parent".to_string(),
-                ));
-            };
-            let Some(isolation) = snapshot_isolation else {
-                return Err(SystemServiceError::InvalidLogicalPath(
-                    "workspace snapshot requires --isolation".to_string(),
-                ));
-            };
-            Ok(CliArgs::WorkspaceSnapshot {
-                root,
-                worktree_parent,
-                isolation,
-                git: snapshot_git,
-                release: snapshot_release,
-                base_revision: snapshot_base_revision,
-                root_identity: wanex_system_service::WorkspaceSnapshotRootIdentity {
-                    device: snapshot_root_device.ok_or_else(|| SystemServiceError::InvalidInput("workspace snapshot requires --root-device".into()))?,
-                    inode: snapshot_root_inode.ok_or_else(|| SystemServiceError::InvalidInput("workspace snapshot requires --root-inode".into()))?,
-                },
-            })
-        }
-        (None, None, false, None, None)
-            if workspace_child && !workspace_snapshot && !serve =>
-        {
-            Ok(CliArgs::WorkspaceChild)
-        }
-        (None, Some(_), false, None, None) if serve => Err(SystemServiceError::InvalidLogicalPath(
-            "--serve cannot be combined with --workspace-lock".to_string(),
-        )),
-        (None, Some(_), false, None, None) => Err(SystemServiceError::InvalidLogicalPath(
-            "workspace lock path must be absolute".to_string(),
-        )),
-        _ => Err(SystemServiceError::InvalidLogicalPath(
-            "usage: wanex-system-service (--store <dir> [--serve] | --workspace-lock <absolute-file> | --workspace-transaction --root <absolute-dir> --transaction <id> | --workspace-snapshot --root <absolute-dir> --root-device <id> --root-inode <id> --worktree-parent <absolute-dir> --isolation <id> [--git <path>] [--base-revision <oid>] [--release (requires --base-revision)] | --workspace-child)"
-                .to_string(),
-        )),
+        return Ok(CliArgs::WorkspaceLock { lock_path });
     }
+
+    if workspace_transaction {
+        let (Some(root), Some(transaction_id)) = (workspace_root, transaction_id) else {
+            return Err(usage_error());
+        };
+        if !root.is_absolute() || transaction_id.is_empty() {
+            return Err(usage_error());
+        }
+        return Ok(CliArgs::WorkspaceTransaction {
+            root,
+            transaction_id,
+            inspect_only,
+        });
+    }
+
+    if workspace_snapshot {
+        if transaction_id.is_some() {
+            return Err(usage_error());
+        }
+        let Some(root) = workspace_root else {
+            return Err(usage_error());
+        };
+        let Some(worktree_parent) = snapshot_parent else {
+            return Err(SystemServiceError::InvalidInput(
+                "workspace snapshot requires --worktree-parent".to_string(),
+            ));
+        };
+        let Some(isolation) = snapshot_isolation else {
+            return Err(SystemServiceError::InvalidInput(
+                "workspace snapshot requires --isolation".to_string(),
+            ));
+        };
+        return Ok(CliArgs::WorkspaceSnapshot {
+            root,
+            worktree_parent,
+            isolation,
+            git: snapshot_git.unwrap_or_else(|| String::from("git")),
+            release: snapshot_release,
+            base_revision: snapshot_base_revision,
+            root_identity: wanex_system_service::WorkspaceSnapshotRootIdentity {
+                device: snapshot_root_device.ok_or_else(|| {
+                    SystemServiceError::InvalidInput(
+                        "workspace snapshot requires --root-device".into(),
+                    )
+                })?,
+                inode: snapshot_root_inode.ok_or_else(|| {
+                    SystemServiceError::InvalidInput(
+                        "workspace snapshot requires --root-inode".into(),
+                    )
+                })?,
+            },
+        });
+    }
+
+    if workspace_child {
+        if workspace_root.is_some() || transaction_id.is_some() {
+            return Err(usage_error());
+        }
+        return Ok(CliArgs::WorkspaceChild);
+    }
+
+    Err(usage_error())
+}
+
+fn usage_error() -> SystemServiceError {
+    SystemServiceError::InvalidInput(
+        "usage: wanex-system-service (--store <dir> [--serve] | --workspace-lock <absolute-file> | --workspace-transaction --root <absolute-dir> --transaction <id> | --workspace-snapshot --root <absolute-dir> --root-device <id> --root-inode <id> --worktree-parent <absolute-dir> --isolation <id> [--git <path>] [--base-revision <oid>] [--release (requires --base-revision)] | --workspace-child)"
+            .to_string(),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::{parse_args_from, CliArgs};
+    use wanex_system_service::SystemServiceError;
 
     #[test]
     fn parses_workspace_lock_mode_as_a_distinct_absolute_path_mode() {
@@ -394,6 +406,7 @@ mod tests {
                 .into_owned(),
         ])
         .unwrap_err();
+        assert!(matches!(error, SystemServiceError::InvalidInput(_)));
         assert!(error.to_string().contains("usage:"));
     }
 
@@ -447,5 +460,34 @@ mod tests {
         ])
         .unwrap_err();
         assert!(error.to_string().contains("usage:"));
+    }
+
+    #[test]
+    fn rejects_missing_snapshot_flag_values_and_invalid_mode_combinations() {
+        let root = std::env::temp_dir().to_string_lossy().into_owned();
+        for bad_args in [
+            vec!["--workspace-snapshot", "--base-revision"],
+            vec!["--workspace-snapshot", "--root-device"],
+            vec!["--workspace-snapshot", "--root-inode"],
+            vec![
+                "--workspace-snapshot",
+                "--serve",
+                "--root",
+                &root,
+                "--worktree-parent",
+                &root,
+                "--isolation",
+                "iso_1",
+                "--root-device",
+                "1",
+                "--root-inode",
+                "2",
+            ],
+            vec!["--store", &root, "--release"],
+            vec!["--workspace-child", "--git", "git"],
+        ] {
+            let err = parse_args_from(bad_args.into_iter().map(str::to_owned)).unwrap_err();
+            assert!(matches!(err, SystemServiceError::InvalidInput(_)));
+        }
     }
 }

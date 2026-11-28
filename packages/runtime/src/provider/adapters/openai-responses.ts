@@ -8,6 +8,7 @@ import type {
 } from "@wanex/protocol"
 import { assertConversationModelSupported } from "../model-descriptor.js"
 import {
+  MissingRequiredProviderStateError,
   protocolProviderError,
   providerErrorEvent,
   providerStreamFailureEvent
@@ -40,7 +41,6 @@ import {
   optionalNumber,
   optionalString
 } from "../utils.js"
-import { MissingRequiredProviderStateError } from "./openai-compatible.js"
 
 export interface OpenAIResponsesAdapterOptions {
   readonly reasoningOptionId?: string

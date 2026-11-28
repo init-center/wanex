@@ -6,7 +6,7 @@ import {
   type AppExtensionProvenance,
   type AppExtensionSource,
   type AppExtensionSourceKind
-} from "@wanex/extension"
+} from "../index.js"
 import type {
   ExtensionHostResolvedSnapshot,
   ExtensionHostSourceDescriptor,
@@ -46,21 +46,7 @@ export async function resolveExtensionHostSnapshot(
   )) {
     const sourceDiagnostics = [...(descriptor.diagnostics ?? [])]
     diagnostics.push(...sourceDiagnostics)
-    if (descriptor.enabled === false) {
-      reports.push({
-        source: descriptor.source,
-        trust: descriptor.trust,
-        status: "blocked",
-        contributionCount: 0,
-        diagnosticCodes: [
-          ...sourceDiagnostics.map((diagnostic) => diagnostic.code),
-          "extension.blocked_source"
-        ]
-      })
-      diagnostics.push(blockedSourceDiagnostic(descriptor.source))
-      continue
-    }
-    if (descriptor.trust === "blocked") {
+    if (descriptor.enabled === false || descriptor.trust === "blocked") {
       reports.push({
         source: descriptor.source,
         trust: descriptor.trust,
@@ -82,6 +68,9 @@ export async function resolveExtensionHostSnapshot(
         ...(options.signal === undefined ? {} : { signal: options.signal })
       })
     } catch (error) {
+      if (options.signal?.aborted === true) {
+        throw error
+      }
       const diagnostic = failedSourceDiagnostic(descriptor.source, error)
       diagnostics.push(diagnostic)
       reports.push({
@@ -177,7 +166,7 @@ function failedSourceDiagnostic(
   error: unknown
 ): AppExtensionDiagnostic {
   return {
-    code: "extension.blocked_source",
+    code: "extension.source_load_failed",
     severity: "error",
     message: `extension source ${source.id} failed to load: ${error instanceof Error ? error.message : String(error)}`,
     sourceId: source.id,

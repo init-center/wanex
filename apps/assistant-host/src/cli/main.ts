@@ -1,4 +1,5 @@
 import { DIAGRAM_SCRIPT } from "@wanex/assistant-ui/generated/diagram-script"
+import { TREE_QR_SCRIPT } from "@wanex/assistant-ui/generated/tree-qr-script"
 import { fileURLToPath } from "node:url"
 import { CLIENT_SCRIPT } from "@wanex/assistant-ui/generated/client-script"
 import { STYLESHEET } from "@wanex/assistant-ui/generated/stylesheet"
@@ -52,7 +53,7 @@ const app = await startAssistantWebApp({
     NO_PROXY: process.env.NO_PROXY,
     no_proxy: process.env.no_proxy
   },
-  browserAssets: { clientScript: CLIENT_SCRIPT, stylesheet: STYLESHEET, diagramScript: DIAGRAM_SCRIPT },
+  browserAssets: { clientScript: CLIENT_SCRIPT, stylesheet: STYLESHEET, diagramScript: DIAGRAM_SCRIPT, treeQrScript: TREE_QR_SCRIPT },
   storage: options.storage,
   serviceBin: options.serviceBin,
   modelEndpoints: options.modelEndpoints,

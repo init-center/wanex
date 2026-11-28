@@ -68,48 +68,22 @@ export function CardPopoutView({
     const onWindowOut = (event: MouseEvent) => {
       if (!event.relatedTarget) clearAll();
     };
+    const onVisibilityChange = () => {
+      if (document.hidden) clearAll();
+    };
     document.addEventListener("mouseleave", clearAll);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("mouseout", onWindowOut);
     window.addEventListener("pointerout", onWindowOut);
     window.addEventListener("blur", clearAll);
     return () => {
       document.removeEventListener("mouseleave", clearAll);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("mouseout", onWindowOut);
       window.removeEventListener("pointerout", onWindowOut);
       window.removeEventListener("blur", clearAll);
     };
   }, []);
-
-  // OS-ground-truth exit verification strictly while the hover pill is visible (0 timers when idle).
-  // Handles macOS frameless BrowserWindow + OOPIF iframe edge exits where Chromium drops mouseleave.
-  useEffect(() => {
-    if (!controlsVisible) return;
-    let cancelled = false;
-    let checking = false;
-    const verify = () => {
-      if (checking || cancelled) return;
-      checking = true;
-      void cardsBridge
-        .isPointerInside(windowId)
-        .then((inside) => {
-          if (!cancelled && !inside) {
-            setPillHovered(false);
-            setBodyHovered(false);
-            setIframeHovered(false);
-            setControlsVisible(false);
-          }
-        })
-        .catch(() => {})
-        .finally(() => {
-          checking = false;
-        });
-    };
-    const interval = setInterval(verify, 200);
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-    };
-  }, [controlsVisible, cardsBridge, windowId]);
 
   const handleIframeHover = useCallback((hovered: boolean) => {
     setIframeHovered(hovered);

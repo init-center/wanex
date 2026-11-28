@@ -6,6 +6,7 @@ export type AppExtensionDiagnosticCode =
   | "extension.invalid_id"
   | "extension.invalid_domain"
   | "extension.blocked_source"
+  | "extension.source_load_failed"
   | "extension.privileged_untrusted"
   | "extension.command_palette_visibility_invalid"
   | "extension.command_input_schema_invalid"

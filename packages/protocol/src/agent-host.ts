@@ -531,10 +531,7 @@ function isDomain(value: unknown): value is AgentHostDomain {
 }
 
 function isDomainList(value: unknown): value is readonly AgentHostDomain[] {
-  if (!Array.isArray(value) || value.length !== 1) {
-    return false
-  }
-  return value.every(isDomain) && new Set(value).size === value.length
+  return Array.isArray(value) && value.length === 1 && isDomain(value[0])
 }
 
 function isFeature(value: unknown): value is AgentHostFeature {
@@ -592,13 +589,18 @@ function isOperationOutcome(
   )
 }
 
-function isJsonValue(value: unknown): value is JsonValue {
+const MAX_JSON_VALUE_DEPTH = 64
+
+function isJsonValue(value: unknown, depth = 0): value is JsonValue {
+  if (depth > MAX_JSON_VALUE_DEPTH) return false
   if (value === null) return true
   if (typeof value === "string" || typeof value === "boolean") return true
   if (typeof value === "number") return Number.isFinite(value)
-  if (Array.isArray(value)) return value.every(isJsonValue)
+  if (Array.isArray(value)) {
+    return value.every((item) => isJsonValue(item, depth + 1))
+  }
   if (!isRecord(value)) return false
-  return Object.values(value).every(isJsonValue)
+  return Object.values(value).every((item) => isJsonValue(item, depth + 1))
 }
 
 function isOptionalJsonValue(value: unknown): value is JsonValue | undefined {

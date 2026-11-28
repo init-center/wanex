@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { dialog, ipcMain, shell, type BrowserWindow } from "electron";
 import { NativeChildSupervisor } from "@wanex/runtime/execution";
 import { isOwnedMainFrame } from "../ipc-guard.js";
+import { createDesktopIpcRegistry } from "../ipc-registry.js";
 import { createWorkbenchOwner, type WorkbenchTerminalSpawner } from "./owner.js";
 import { WORKBENCH_IPC } from "./bridge.js";
 
@@ -78,13 +79,17 @@ export function installWorkbenchIpc(window: BrowserWindow, appOrigin: string, op
   window.once("closed", dispose);
   contents.on("did-start-navigation", navigate);
   contents.on("render-process-gone", gone);
-  ipcMain.handle(WORKBENCH_IPC.request, async (event, value: unknown) => {
+  const registry = createDesktopIpcRegistry(ipcMain);
+  registry.handleCustom(WORKBENCH_IPC.request, async (event, value: unknown) => {
+    const senderFrame = event.senderFrame as { readonly url?: string } | null | undefined;
     if (
       disposed ||
       contents.isDestroyed() ||
       !isOwnedMainFrame(window, event) ||
-      event.senderFrame === null ||
-      new URL(event.senderFrame.url).origin !== appOrigin
+      senderFrame === null ||
+      senderFrame === undefined ||
+      typeof senderFrame.url !== "string" ||
+      new URL(senderFrame.url).origin !== appOrigin
     ) {
       throw new Error("Tool request is not from the active app frame");
     }
@@ -96,7 +101,7 @@ export function installWorkbenchIpc(window: BrowserWindow, appOrigin: string, op
     if (disposed) return;
     disposed = true;
     try {
-      ipcMain.removeHandler(WORKBENCH_IPC.request);
+      registry.dispose();
       window.removeListener("closed", dispose);
       // EventEmitter listeners belong to these captured objects, even after their
       // native peers are gone. Do not read the destroyed BrowserWindow getter.

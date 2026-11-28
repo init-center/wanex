@@ -55,7 +55,6 @@ import {
   capabilitySetupContinuationScenario,
   longSessionContinuityScenario,
   feedbackMatrixScenario,
-  assistantDesktopHostContractScenario,
   assistantHostContractScenario,
   webSurfaceContractScenario
 } from "./assistant-scenarios.js"
@@ -144,7 +143,6 @@ export {
   capabilitySetupContinuationScenario,
   longSessionContinuityScenario,
   feedbackMatrixScenario,
-  assistantDesktopHostContractScenario,
   assistantHostContractScenario,
   webSurfaceContractScenario
 } from "./assistant-scenarios.js"
@@ -201,7 +199,6 @@ export function createWanexRegressionScenarios(): readonly EvalScenario[] {
     hostEndpointContractScenario,
     webSurfaceContractScenario,
     feedbackMatrixScenario,
-    assistantDesktopHostContractScenario,
     assistantHostContractScenario,
     tuiSurfaceScenario,
     tuiLineSessionScenario,

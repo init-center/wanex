@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import {
-  assertOwnedMainFrame,
   isOwnedMainFrameWebContents,
   type IpcSenderEvent,
 } from "../ipc-guard.js";
+import { createDesktopIpcRegistry } from "../ipc-registry.js";
 import {
   DESKTOP_CARDS_IPC,
   MAX_DESKTOP_CARD_POPOUTS,
@@ -22,7 +22,6 @@ export interface DesktopCardPopoutWindowHandle {
   focus(): void;
   close(): void;
   setAlwaysOnTop(flag: boolean): void;
-  isPointerInside?: () => boolean;
   onClosed(listener: () => void): void;
   load?: () => Promise<void>;
 }
@@ -51,7 +50,6 @@ export interface DesktopCardPopoutManager {
     alwaysOnTop: boolean,
     sender: unknown,
   ): DesktopCardPopoutState | null;
-  isPointerInside(windowId: string, sender: unknown): boolean;
   returnToApp(windowId: string, sender: unknown): boolean;
   close(windowId: string, sender: unknown): void;
   closeForSession(sessionId: string): number;
@@ -176,14 +174,6 @@ export function createDesktopCardPopoutManager(options: {
       return stateOf(entry);
     },
 
-    isPointerInside(windowId, sender) {
-      pruneDestroyed();
-      if (!isDesktopCardWindowId(windowId)) return false;
-      const entry = byId.get(windowId);
-      if (!entry || entry.window.webContents !== sender) return false;
-      return entry.window.isPointerInside?.() ?? false;
-    },
-
     returnToApp(windowId, sender) {
       pruneDestroyed();
       if (!isDesktopCardWindowId(windowId)) return false;
@@ -250,20 +240,27 @@ export function installDesktopCardsIpc(options: {
   readonly manager: DesktopCardPopoutManager;
   readonly getMainWindow: () => { readonly webContents: unknown; isDestroyed(): boolean } | undefined;
 }): () => void {
-  options.ipcMain.handle(DESKTOP_CARDS_IPC.open, async (event, target) => {
-    assertOwnedMainFrame(options.getMainWindow(), event, "Unauthorized detached card IPC sender");
-    if (!isDesktopCardPopoutTarget(target)) {
-      throw new Error("Invalid detached card target");
-    }
-    return await options.manager.open(target);
-  });
+  const registry = createDesktopIpcRegistry(options.ipcMain);
+  const CARD_OWNER_ERROR = "Unauthorized detached card IPC sender";
 
-  options.ipcMain.handle(DESKTOP_CARDS_IPC.read, async (event, windowId) => {
+  registry.handleOwned(
+    DESKTOP_CARDS_IPC.open,
+    options.getMainWindow,
+    CARD_OWNER_ERROR,
+    async (_event, _window, target) => {
+      if (!isDesktopCardPopoutTarget(target)) {
+        throw new Error("Invalid detached card target");
+      }
+      return await options.manager.open(target);
+    },
+  );
+
+  registry.handleCustom(DESKTOP_CARDS_IPC.read, (event, windowId) => {
     if (!isOwnedMainFrameWebContents(event.sender, event)) return null;
     return options.manager.read(String(windowId ?? ""), event.sender);
   });
 
-  options.ipcMain.handle(DESKTOP_CARDS_IPC.setAlwaysOnTop, async (event, windowId, pinned) => {
+  registry.handleCustom(DESKTOP_CARDS_IPC.setAlwaysOnTop, (event, windowId, pinned) => {
     if (!isOwnedMainFrameWebContents(event.sender, event)) return null;
     return options.manager.setAlwaysOnTop(
       String(windowId ?? ""),
@@ -272,30 +269,27 @@ export function installDesktopCardsIpc(options: {
     );
   });
 
-  options.ipcMain.handle(DESKTOP_CARDS_IPC.isPointerInside, async (event, windowId) => {
-    if (!isOwnedMainFrameWebContents(event.sender, event)) return false;
-    return options.manager.isPointerInside(String(windowId ?? ""), event.sender);
-  });
-
-  options.ipcMain.handle(DESKTOP_CARDS_IPC.returnToApp, async (event, windowId) => {
+  registry.handleCustom(DESKTOP_CARDS_IPC.returnToApp, (event, windowId) => {
     if (!isOwnedMainFrameWebContents(event.sender, event)) return;
     options.manager.returnToApp(String(windowId ?? ""), event.sender);
   });
 
-  options.ipcMain.handle(DESKTOP_CARDS_IPC.close, async (event, windowId) => {
+  registry.handleCustom(DESKTOP_CARDS_IPC.close, (event, windowId) => {
     if (!isOwnedMainFrameWebContents(event.sender, event)) return;
     options.manager.close(String(windowId ?? ""), event.sender);
   });
 
-  options.ipcMain.handle(DESKTOP_CARDS_IPC.closeForSession, async (event, sessionId) => {
-    assertOwnedMainFrame(options.getMainWindow(), event, "Unauthorized detached card IPC sender");
-    if (typeof sessionId !== "string" || sessionId.trim().length === 0) return;
-    options.manager.closeForSession(sessionId.trim());
-  });
+  registry.handleOwned(
+    DESKTOP_CARDS_IPC.closeForSession,
+    options.getMainWindow,
+    CARD_OWNER_ERROR,
+    (_event, _window, sessionId) => {
+      if (typeof sessionId !== "string" || sessionId.trim().length === 0) return;
+      options.manager.closeForSession(sessionId.trim());
+    },
+  );
 
   return () => {
-    for (const channel of Object.values(DESKTOP_CARDS_IPC)) {
-      options.ipcMain.removeHandler(channel);
-    }
+    registry.dispose();
   };
 }

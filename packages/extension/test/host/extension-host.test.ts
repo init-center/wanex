@@ -179,12 +179,29 @@ describe("@wanex/extension/host", () => {
     expect(snapshot.resolved.byDomain.instruction.all).toHaveLength(1)
     expect(snapshot.diagnostics).toEqual([
       expect.objectContaining({
-        code: "extension.blocked_source",
+        code: "extension.source_load_failed",
         severity: "error",
         sourceId: "bad-plugin",
         message: expect.stringContaining("boom")
       })
     ])
+  })
+
+  it("rethrows AbortSignal cancellation instead of converting it to a load diagnostic", async () => {
+    const controller = new AbortController()
+    controller.abort(new Error("cancelled by caller"))
+    await expect(
+      resolveExtensionHostSnapshot({
+        signal: controller.signal,
+        sources: [
+          {
+            source: source("plugin", "user", "plugin-aborted"),
+            trust: "user_enabled",
+            contributions: async () => []
+          }
+        ]
+      })
+    ).rejects.toThrow("extension source load aborted")
   })
 
   it("keeps privileged untrusted rejection in the resolver", async () => {

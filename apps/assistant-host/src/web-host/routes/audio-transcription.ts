@@ -5,6 +5,8 @@ import {
   type LocalAudioTranscriptionPort,
   type SaveAudioTranscriptionConfigRequest,
 } from "../../provider/audio-transcription.js"
+import { WebHostHttpError } from "../http-error.js"
+import { readJsonBody } from "../request-body.js"
 import { sendJson } from "../response.js"
 
 async function readBoundedBinaryBody(
@@ -74,20 +76,35 @@ function parseSaveRequest(raw: unknown): SaveAudioTranscriptionConfigRequest {
 }
 
 function sendTranscriptionError(response: ServerResponse, error: unknown): void {
+  if (error instanceof WebHostHttpError) {
+    sendJson(response, error.statusCode, {
+      ok: false,
+      kind: "web.audio-transcription-error",
+      error: {
+        code: error.code,
+        message: error.message,
+      },
+    })
+    return
+  }
   if (error instanceof LocalAudioTranscriptionError) {
     sendJson(response, error.statusCode, {
       ok: false,
       kind: "web.audio-transcription-error",
-      code: error.code,
-      message: error.message,
+      error: {
+        code: error.code,
+        message: error.message,
+      },
     })
     return
   }
   sendJson(response, 500, {
     ok: false,
     kind: "web.audio-transcription-error",
-    code: "provider_failed",
-    message: error instanceof Error ? error.message : "Audio transcription failed.",
+    error: {
+      code: "provider_failed",
+      message: error instanceof Error ? error.message : "Audio transcription failed.",
+    },
   })
 }
 
@@ -115,17 +132,7 @@ export async function handleAudioTranscriptionConfigSave(request: {
   readonly response: ServerResponse
 }): Promise<void> {
   try {
-    const bytes = await readBoundedBinaryBody(request.request, request.maxBodyBytes)
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(Buffer.from(bytes).toString("utf8"))
-    } catch {
-      throw new LocalAudioTranscriptionError(
-        400,
-        "invalid_configuration",
-        "Voice transcription config payload must be valid JSON."
-      )
-    }
+    const parsed = await readJsonBody(request.request, request.maxBodyBytes)
     const snapshot = await request.audioTranscription.saveConfig(parseSaveRequest(parsed))
     sendJson(request.response, 200, {
       ok: true,

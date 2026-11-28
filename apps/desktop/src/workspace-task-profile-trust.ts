@@ -1,13 +1,12 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
 import type {
+  LocalConfigurationPort,
   WorkspaceTaskProfile,
   WorkspaceTaskProfilePolicy,
 } from "@wanex/assistant-host";
 
 const TRUST_VERSION = 2;
-const MAX_TRUST_BYTES = 64 * 1024;
+const TRUST_CONFIG_KEY = "desktop.workspace_task_profile_trust.v2";
+const MAX_CAS_RETRIES = 4;
 
 export type WorkspaceTaskProfileTrustRequest =
   Parameters<WorkspaceTaskProfilePolicy["authorize"]>[0];
@@ -55,12 +54,19 @@ export const DESKTOP_TASK_PROFILE_PROGRAMS: ReadonlySet<string> = new Set([
   "yarn",
 ]);
 
-/** Trust is scoped to the canonical project identity, not one profile revision. */
+/** Trust is scoped to the canonical project identity, stored durably in SQLite config. */
 export function createDesktopWorkspaceTaskProfilePolicy(options: {
-  readonly filePath: string;
+  readonly configuration?: LocalConfigurationPort;
+  readonly getConfiguration?: () => LocalConfigurationPort;
   readonly confirm: (request: WorkspaceTaskProfileTrustRequest) => Promise<boolean>;
 }): WorkspaceTaskProfilePolicy {
-  const trust = new ProfileTrustStore(options.filePath);
+  const resolveConfiguration = options.getConfiguration ?? (() => {
+    if (options.configuration === undefined) {
+      throw new Error("Desktop workspace task profile trust requires configuration storage");
+    }
+    return options.configuration;
+  });
+  const trust = new ProfileTrustStore(resolveConfiguration);
   const pending = new Map<string, Promise<boolean>>();
   return Object.freeze({
     allowedPrograms: DESKTOP_TASK_PROFILE_PROGRAMS,
@@ -127,60 +133,61 @@ export function formatWorkspaceTaskProfileTrustDetail(
 }
 
 class ProfileTrustStore {
-  readonly #filePath: string;
-  #document: Promise<TrustDocument> | undefined;
-  #queue: Promise<unknown> = Promise.resolve();
+  readonly #getConfiguration: () => LocalConfigurationPort;
+  #queue: Promise<void> = Promise.resolve();
 
-  constructor(filePath: string) {
-    this.#filePath = filePath;
+  constructor(getConfiguration: () => LocalConfigurationPort) {
+    this.#getConfiguration = getConfiguration;
   }
 
   async matches(request: WorkspaceTaskProfileTrustRequest): Promise<boolean> {
-    const document = await this.#load();
+    const document = await this.#read();
     const entry = document.entries.find((candidate) => candidate.rootPath === request.rootPath);
     return entry !== undefined &&
       entry.device === request.device &&
       entry.inode === request.inode;
   }
 
-  async approve(request: WorkspaceTaskProfileTrustRequest): Promise<void> {
-    this.#queue = this.#queue.then(async () => {
-      const current = await this.#load();
-      const next: TrustEntry = {
-        rootId: request.rootId,
-        rootPath: request.rootPath,
-        device: request.device,
-        inode: request.inode,
-        approvedAt: Date.now(),
-      };
-      const entries = [
-        ...current.entries.filter((entry) => entry.rootPath !== request.rootPath),
-        next,
-      ].slice(-128);
-      const document: TrustDocument = { version: TRUST_VERSION, entries };
-      await mkdir(dirname(this.#filePath), { recursive: true });
-      const temporary = `${this.#filePath}.${process.pid}.${randomUUID()}.tmp`;
-      await writeFile(temporary, JSON.stringify(document), {
-        encoding: "utf8",
-        mode: 0o600,
-      });
-      await rename(temporary, this.#filePath);
-      this.#document = Promise.resolve(document);
+  approve(request: WorkspaceTaskProfileTrustRequest): Promise<void> {
+    const operation = this.#queue.then(async () => {
+      const configuration = this.#getConfiguration();
+      for (let attempt = 0; attempt < MAX_CAS_RETRIES; attempt += 1) {
+        const entry = await configuration.getConfigEntry(TRUST_CONFIG_KEY);
+        const current = parseDocument(entry?.value) ?? emptyDocument();
+        const next: TrustEntry = {
+          rootId: request.rootId,
+          rootPath: request.rootPath,
+          device: request.device,
+          inode: request.inode,
+          approvedAt: Date.now(),
+        };
+        const entries = [
+          ...current.entries.filter((candidate) => candidate.rootPath !== request.rootPath),
+          next,
+        ].slice(-128);
+        const result = await configuration.compareAndApplyConfigMutations({
+          conditions: [{ key: TRUST_CONFIG_KEY, expectedRevision: entry?.revision ?? null }],
+          puts: [{
+            key: TRUST_CONFIG_KEY,
+            value: {
+              version: TRUST_VERSION,
+              entries: entries.map((item) => ({ ...item })),
+            },
+          }],
+          deletes: [],
+        });
+        if (result.kind === "applied") return;
+      }
+      throw new Error("Workspace task profile trust changed concurrently");
     });
-    await this.#queue;
-  }
-
-  async #load(): Promise<TrustDocument> {
-    this.#document ??= this.#read();
-    return await this.#document;
+    this.#queue = operation.catch(() => {});
+    return operation;
   }
 
   async #read(): Promise<TrustDocument> {
     try {
-      const bytes = await readFile(this.#filePath);
-      if (bytes.byteLength > MAX_TRUST_BYTES) return emptyDocument();
-      const value: unknown = JSON.parse(bytes.toString("utf8"));
-      return parseDocument(value) ?? emptyDocument();
+      const saved = await this.#getConfiguration().getConfig(TRUST_CONFIG_KEY);
+      return parseDocument(saved) ?? emptyDocument();
     } catch {
       return emptyDocument();
     }
@@ -188,17 +195,20 @@ class ProfileTrustStore {
 }
 
 function parseDocument(value: unknown): TrustDocument | undefined {
-  if (!record(value) || Object.keys(value).some((key) => key !== "version" && key !== "entries")) return undefined;
-  if (value.version !== TRUST_VERSION || !Array.isArray(value.entries) || value.entries.length > 128) return undefined;
+  if (!record(value)) return undefined;
+  if (value.version !== TRUST_VERSION || !Array.isArray(value.entries) || value.entries.length > 128) {
+    return undefined;
+  }
   const entries: TrustEntry[] = [];
   for (const candidate of value.entries) {
     if (!record(candidate) ||
-        Object.keys(candidate).some((key) => !["rootId", "rootPath", "device", "inode", "approvedAt"].includes(key)) ||
         !bounded(candidate.rootId) ||
         !bounded(candidate.rootPath) ||
         !bounded(candidate.device) ||
         !bounded(candidate.inode) ||
-        !Number.isSafeInteger(candidate.approvedAt)) return undefined;
+        !Number.isSafeInteger(candidate.approvedAt)) {
+      return undefined;
+    }
     entries.push({
       rootId: candidate.rootId,
       rootPath: candidate.rootPath,

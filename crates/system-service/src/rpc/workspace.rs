@@ -1,188 +1,136 @@
-use super::wire::{encode_response, project_wire};
-use crate::generated::storage_rpc::WorkspaceStorageRpcCommand;
-use wanex_system_service::{
-    BeginWorkspaceChangeTransaction, BeginWorkspaceChangeTransactionCommit,
-    BeginWorkspaceTaskCollection, BeginWorkspaceTaskRun, ClaimWorkspaceChangeProposalApply,
-    ClaimWorkspaceChangeTransactionRecovery, ClaimWorkspaceTaskContinuation,
-    ClaimWorkspaceTaskRecovery, FinalizeWorkspaceChangeTransaction,
-    FinalizeWorkspaceTaskCollection, ListWorkspaceChangeOperations,
-    ListWorkspaceChangeProposalApplyAttempts, ListWorkspaceChangeProposalOperations,
-    ListWorkspaceChangeProposals, ListWorkspaceChangeSets, ListWorkspaceChangeTransactionAttempts,
-    ListWorkspaceChangeTransactions, ListWorkspaceTaskAttempts, ListWorkspaceTaskRuns,
-    MarkWorkspaceChangeProposalRecoveryRequired, MarkWorkspaceChangeTransactionPrepared,
-    MarkWorkspaceTaskActive, MarkWorkspaceTaskAttention, PutWorkspaceChangeProposal,
-    PutWorkspaceChangeSet, ReconcileWorkspaceChangeTransactionFiles,
-    RecordWorkspaceChangeOperation, RecordWorkspaceChangeProposalOperation,
-    RecordWorkspaceChangeTransactionFileCommitted, RecordWorkspaceChangeTransactionPlan,
-    RenewWorkspaceChangeProposalApply, RenewWorkspaceChangeTransaction, RenewWorkspaceTaskRun,
-    SettleWorkspaceChangeProposalApply, SystemService, SystemServiceError,
-    WorkspaceTaskRunIdentity,
-};
+use super::wire::{encode_response, take_request, take_str};
+use serde_json::{Map, Value};
+use wanex_system_service::{SystemService, SystemServiceError};
 
 pub(super) fn handle_workspace_request(
     service: &SystemService,
-    request: WorkspaceStorageRpcCommand,
+    command: &str,
+    mut body: Map<String, Value>,
 ) -> Result<String, SystemServiceError> {
-    match request {
-        WorkspaceStorageRpcCommand::PutWorkspaceChangeSetCommand(command) => {
-            let request: PutWorkspaceChangeSet = project_wire(command.request)?;
-            encode_response(service.put_workspace_changeset(&request)?)
+    match command {
+        "put-workspace-change-set" => {
+            encode_response(service.put_workspace_changeset(&take_request(&mut body)?)?)
         }
-        WorkspaceStorageRpcCommand::GetWorkspaceChangeSetCommand(command) => {
-            encode_response(service.get_workspace_changeset(&command.change_set_id)?)
+        "get-workspace-change-set" => encode_response(
+            service.get_workspace_changeset(&take_str(&mut body, "change_set_id")?)?,
+        ),
+        "list-workspace-change-sets" => {
+            encode_response(service.list_workspace_changesets(&take_request(&mut body)?)?)
         }
-        WorkspaceStorageRpcCommand::ListWorkspaceChangeSetsCommand(command) => {
-            let request: ListWorkspaceChangeSets = project_wire(command.request)?;
-            encode_response(service.list_workspace_changesets(&request)?)
+        "record-workspace-change-operation" => {
+            encode_response(service.record_workspace_change_operation(&take_request(&mut body)?)?)
         }
-        WorkspaceStorageRpcCommand::RecordWorkspaceChangeOperationCommand(command) => {
-            let request: RecordWorkspaceChangeOperation = project_wire(command.request)?;
-            encode_response(service.record_workspace_change_operation(&request)?)
+        "list-workspace-change-operations" => {
+            encode_response(service.list_workspace_change_operations(&take_request(&mut body)?)?)
         }
-        WorkspaceStorageRpcCommand::ListWorkspaceChangeOperationsCommand(command) => {
-            let request: ListWorkspaceChangeOperations = project_wire(command.request)?;
-            encode_response(service.list_workspace_change_operations(&request)?)
+        "put-workspace-change-proposal" => {
+            encode_response(service.put_workspace_change_proposal(&take_request(&mut body)?)?)
         }
-        WorkspaceStorageRpcCommand::PutWorkspaceChangeProposalCommand(command) => {
-            let request: PutWorkspaceChangeProposal = project_wire(command.request)?;
-            encode_response(service.put_workspace_change_proposal(&request)?)
+        "get-workspace-change-proposal" => encode_response(
+            service.get_workspace_change_proposal(&take_str(&mut body, "proposal_id")?)?,
+        ),
+        "list-workspace-change-proposals" => {
+            encode_response(service.list_workspace_change_proposals(&take_request(&mut body)?)?)
         }
-        WorkspaceStorageRpcCommand::GetWorkspaceChangeProposalCommand(command) => {
-            encode_response(service.get_workspace_change_proposal(&command.proposal_id)?)
+        "record-workspace-change-proposal-operation" => encode_response(
+            service.record_workspace_change_proposal_operation(&take_request(&mut body)?)?,
+        ),
+        "list-workspace-change-proposal-operations" => encode_response(
+            service.list_workspace_change_proposal_operations(&take_request(&mut body)?)?,
+        ),
+        "claim-workspace-change-proposal-apply" => encode_response(
+            service.claim_workspace_change_proposal_apply(&take_request(&mut body)?)?,
+        ),
+        "renew-workspace-change-proposal-apply" => encode_response(
+            service.renew_workspace_change_proposal_apply(&take_request(&mut body)?)?,
+        ),
+        "settle-workspace-change-proposal-apply" => encode_response(
+            service.settle_workspace_change_proposal_apply(&take_request(&mut body)?)?,
+        ),
+        "mark-workspace-change-proposal-recovery-required" => encode_response(
+            service.mark_workspace_change_proposal_recovery_required(&take_request(&mut body)?)?,
+        ),
+        "list-workspace-change-proposal-apply-attempts" => encode_response(
+            service.list_workspace_change_proposal_apply_attempts(&take_request(&mut body)?)?,
+        ),
+        "begin-workspace-change-transaction" => {
+            encode_response(service.begin_workspace_change_transaction(&take_request(&mut body)?)?)
         }
-        WorkspaceStorageRpcCommand::ListWorkspaceChangeProposalsCommand(command) => {
-            let request: ListWorkspaceChangeProposals = project_wire(command.request)?;
-            encode_response(service.list_workspace_change_proposals(&request)?)
+        "claim-workspace-change-transaction-recovery" => encode_response(
+            service.claim_workspace_change_transaction_recovery(&take_request(&mut body)?)?,
+        ),
+        "renew-workspace-change-transaction" => {
+            encode_response(service.renew_workspace_change_transaction(&take_request(&mut body)?)?)
         }
-        WorkspaceStorageRpcCommand::RecordWorkspaceChangeProposalOperationCommand(command) => {
-            let request: RecordWorkspaceChangeProposalOperation = project_wire(command.request)?;
-            encode_response(service.record_workspace_change_proposal_operation(&request)?)
+        "record-workspace-change-transaction-plan" => encode_response(
+            service.record_workspace_change_transaction_plan(&take_request(&mut body)?)?,
+        ),
+        "mark-workspace-change-transaction-prepared" => encode_response(
+            service.mark_workspace_change_transaction_prepared(&take_request(&mut body)?)?,
+        ),
+        "begin-workspace-change-transaction-commit" => encode_response(
+            service.begin_workspace_change_transaction_commit(&take_request(&mut body)?)?,
+        ),
+        "record-workspace-change-transaction-file-committed" => encode_response(
+            service
+                .record_workspace_change_transaction_file_committed(&take_request(&mut body)?)?,
+        ),
+        "reconcile-workspace-change-transaction-files" => encode_response(
+            service.reconcile_workspace_change_transaction_files(&take_request(&mut body)?)?,
+        ),
+        "finalize-workspace-change-transaction" => encode_response(
+            service.finalize_workspace_change_transaction(&take_request(&mut body)?)?,
+        ),
+        "get-workspace-change-transaction" => encode_response(
+            service.get_workspace_change_transaction(&take_str(&mut body, "transaction_id")?)?,
+        ),
+        "list-workspace-change-transactions" => {
+            encode_response(service.list_workspace_change_transactions(&take_request(&mut body)?)?)
         }
-        WorkspaceStorageRpcCommand::ListWorkspaceChangeProposalOperationsCommand(command) => {
-            let request: ListWorkspaceChangeProposalOperations = project_wire(command.request)?;
-            encode_response(service.list_workspace_change_proposal_operations(&request)?)
+        "list-workspace-change-transaction-attempts" => encode_response(
+            service.list_workspace_change_transaction_attempts(&take_request(&mut body)?)?,
+        ),
+        "begin-workspace-task-run" => {
+            encode_response(service.begin_workspace_task_run(&take_request(&mut body)?)?)
         }
-        WorkspaceStorageRpcCommand::ClaimWorkspaceChangeProposalApplyCommand(command) => {
-            let request: ClaimWorkspaceChangeProposalApply = project_wire(command.request)?;
-            encode_response(service.claim_workspace_change_proposal_apply(&request)?)
+        "claim-workspace-task-recovery" => {
+            encode_response(service.claim_workspace_task_recovery(&take_request(&mut body)?)?)
         }
-        WorkspaceStorageRpcCommand::RenewWorkspaceChangeProposalApplyCommand(command) => {
-            let request: RenewWorkspaceChangeProposalApply = project_wire(command.request)?;
-            encode_response(service.renew_workspace_change_proposal_apply(&request)?)
+        "claim-workspace-task-continuation" => {
+            encode_response(service.claim_workspace_task_continuation(&take_request(&mut body)?)?)
         }
-        WorkspaceStorageRpcCommand::SettleWorkspaceChangeProposalApplyCommand(command) => {
-            let request: SettleWorkspaceChangeProposalApply = project_wire(command.request)?;
-            encode_response(service.settle_workspace_change_proposal_apply(&request)?)
+        "renew-workspace-task-run" => {
+            encode_response(service.renew_workspace_task_run(&take_request(&mut body)?)?)
         }
-        WorkspaceStorageRpcCommand::MarkWorkspaceChangeProposalRecoveryRequiredCommand(command) => {
-            let request: MarkWorkspaceChangeProposalRecoveryRequired =
-                project_wire(command.request)?;
-            encode_response(service.mark_workspace_change_proposal_recovery_required(&request)?)
+        "mark-workspace-task-active" => {
+            encode_response(service.mark_workspace_task_active(&take_request(&mut body)?)?)
         }
-        WorkspaceStorageRpcCommand::ListWorkspaceChangeProposalApplyAttemptsCommand(command) => {
-            let request: ListWorkspaceChangeProposalApplyAttempts = project_wire(command.request)?;
-            encode_response(service.list_workspace_change_proposal_apply_attempts(&request)?)
+        "begin-workspace-task-collection" => {
+            encode_response(service.begin_workspace_task_collection(&take_request(&mut body)?)?)
         }
-        WorkspaceStorageRpcCommand::BeginWorkspaceChangeTransactionCommand(command) => {
-            let request: BeginWorkspaceChangeTransaction = project_wire(command.request)?;
-            encode_response(service.begin_workspace_change_transaction(&request)?)
+        "finalize-workspace-task-collection" => {
+            encode_response(service.finalize_workspace_task_collection(&take_request(&mut body)?)?)
         }
-        WorkspaceStorageRpcCommand::ClaimWorkspaceChangeTransactionRecoveryCommand(command) => {
-            let request: ClaimWorkspaceChangeTransactionRecovery = project_wire(command.request)?;
-            encode_response(service.claim_workspace_change_transaction_recovery(&request)?)
+        "begin-workspace-task-release" => {
+            encode_response(service.begin_workspace_task_release(&take_request(&mut body)?)?)
         }
-        WorkspaceStorageRpcCommand::RenewWorkspaceChangeTransactionCommand(command) => {
-            let request: RenewWorkspaceChangeTransaction = project_wire(command.request)?;
-            encode_response(service.renew_workspace_change_transaction(&request)?)
+        "finalize-workspace-task-release" => {
+            encode_response(service.finalize_workspace_task_release(&take_request(&mut body)?)?)
         }
-        WorkspaceStorageRpcCommand::RecordWorkspaceChangeTransactionPlanCommand(command) => {
-            let request: RecordWorkspaceChangeTransactionPlan = project_wire(command.request)?;
-            encode_response(service.record_workspace_change_transaction_plan(&request)?)
+        "mark-workspace-task-attention" => {
+            encode_response(service.mark_workspace_task_attention(&take_request(&mut body)?)?)
         }
-        WorkspaceStorageRpcCommand::MarkWorkspaceChangeTransactionPreparedCommand(command) => {
-            let request: MarkWorkspaceChangeTransactionPrepared = project_wire(command.request)?;
-            encode_response(service.mark_workspace_change_transaction_prepared(&request)?)
+        "get-workspace-task-run" => {
+            encode_response(service.get_workspace_task_run(&take_str(&mut body, "run_id")?)?)
         }
-        WorkspaceStorageRpcCommand::BeginWorkspaceChangeTransactionCommitCommand(command) => {
-            let request: BeginWorkspaceChangeTransactionCommit = project_wire(command.request)?;
-            encode_response(service.begin_workspace_change_transaction_commit(&request)?)
+        "list-workspace-task-runs" => {
+            encode_response(service.list_workspace_task_runs(&take_request(&mut body)?)?)
         }
-        WorkspaceStorageRpcCommand::RecordWorkspaceChangeTransactionFileCommittedCommand(
-            command,
-        ) => {
-            let request: RecordWorkspaceChangeTransactionFileCommitted =
-                project_wire(command.request)?;
-            encode_response(service.record_workspace_change_transaction_file_committed(&request)?)
+        "list-workspace-task-attempts" => {
+            encode_response(service.list_workspace_task_attempts(&take_request(&mut body)?)?)
         }
-        WorkspaceStorageRpcCommand::ReconcileWorkspaceChangeTransactionFilesCommand(command) => {
-            let request: ReconcileWorkspaceChangeTransactionFiles = project_wire(command.request)?;
-            encode_response(service.reconcile_workspace_change_transaction_files(&request)?)
-        }
-        WorkspaceStorageRpcCommand::FinalizeWorkspaceChangeTransactionCommand(command) => {
-            let request: FinalizeWorkspaceChangeTransaction = project_wire(command.request)?;
-            encode_response(service.finalize_workspace_change_transaction(&request)?)
-        }
-        WorkspaceStorageRpcCommand::GetWorkspaceChangeTransactionCommand(command) => {
-            encode_response(service.get_workspace_change_transaction(&command.transaction_id)?)
-        }
-        WorkspaceStorageRpcCommand::ListWorkspaceChangeTransactionsCommand(command) => {
-            let request: ListWorkspaceChangeTransactions = project_wire(command.request)?;
-            encode_response(service.list_workspace_change_transactions(&request)?)
-        }
-        WorkspaceStorageRpcCommand::ListWorkspaceChangeTransactionAttemptsCommand(command) => {
-            let request: ListWorkspaceChangeTransactionAttempts = project_wire(command.request)?;
-            encode_response(service.list_workspace_change_transaction_attempts(&request)?)
-        }
-        WorkspaceStorageRpcCommand::BeginWorkspaceTaskRunCommand(command) => {
-            let request: BeginWorkspaceTaskRun = project_wire(command.request)?;
-            encode_response(service.begin_workspace_task_run(&request)?)
-        }
-        WorkspaceStorageRpcCommand::ClaimWorkspaceTaskRecoveryCommand(command) => {
-            let request: ClaimWorkspaceTaskRecovery = project_wire(command.request)?;
-            encode_response(service.claim_workspace_task_recovery(&request)?)
-        }
-        WorkspaceStorageRpcCommand::ClaimWorkspaceTaskContinuationCommand(command) => {
-            let request: ClaimWorkspaceTaskContinuation = project_wire(command.request)?;
-            encode_response(service.claim_workspace_task_continuation(&request)?)
-        }
-        WorkspaceStorageRpcCommand::RenewWorkspaceTaskRunCommand(command) => {
-            let request: RenewWorkspaceTaskRun = project_wire(command.request)?;
-            encode_response(service.renew_workspace_task_run(&request)?)
-        }
-        WorkspaceStorageRpcCommand::MarkWorkspaceTaskActiveCommand(command) => {
-            let request: MarkWorkspaceTaskActive = project_wire(command.request)?;
-            encode_response(service.mark_workspace_task_active(&request)?)
-        }
-        WorkspaceStorageRpcCommand::BeginWorkspaceTaskCollectionCommand(command) => {
-            let request: BeginWorkspaceTaskCollection = project_wire(command.request)?;
-            encode_response(service.begin_workspace_task_collection(&request)?)
-        }
-        WorkspaceStorageRpcCommand::FinalizeWorkspaceTaskCollectionCommand(command) => {
-            let request: FinalizeWorkspaceTaskCollection = project_wire(command.request)?;
-            encode_response(service.finalize_workspace_task_collection(&request)?)
-        }
-        WorkspaceStorageRpcCommand::BeginWorkspaceTaskReleaseCommand(command) => {
-            let request: WorkspaceTaskRunIdentity = project_wire(command.request)?;
-            encode_response(service.begin_workspace_task_release(&request)?)
-        }
-        WorkspaceStorageRpcCommand::FinalizeWorkspaceTaskReleaseCommand(command) => {
-            let request: WorkspaceTaskRunIdentity = project_wire(command.request)?;
-            encode_response(service.finalize_workspace_task_release(&request)?)
-        }
-        WorkspaceStorageRpcCommand::MarkWorkspaceTaskAttentionCommand(command) => {
-            let request: MarkWorkspaceTaskAttention = project_wire(command.request)?;
-            encode_response(service.mark_workspace_task_attention(&request)?)
-        }
-        WorkspaceStorageRpcCommand::GetWorkspaceTaskRunCommand(command) => {
-            encode_response(service.get_workspace_task_run(&command.run_id)?)
-        }
-        WorkspaceStorageRpcCommand::ListWorkspaceTaskRunsCommand(command) => {
-            let request: ListWorkspaceTaskRuns = project_wire(command.request)?;
-            encode_response(service.list_workspace_task_runs(&request)?)
-        }
-        WorkspaceStorageRpcCommand::ListWorkspaceTaskAttemptsCommand(command) => {
-            let request: ListWorkspaceTaskAttempts = project_wire(command.request)?;
-            encode_response(service.list_workspace_task_attempts(&request)?)
-        }
+        other => Err(SystemServiceError::Invariant(format!(
+            "unhandled workspace RPC command: {other}"
+        ))),
     }
 }

@@ -1,5 +1,6 @@
 import type { LocalMobileAccessPort } from "@wanex/assistant-host";
-import { assertOwnedMainFrame, type IpcSenderEvent } from "../ipc-guard.js";
+import type { IpcSenderEvent } from "../ipc-guard.js";
+import { createDesktopIpcRegistry } from "../ipc-registry.js";
 import { DESKTOP_MOBILE_IPC } from "./bridge.js";
 
 const MOBILE_OWNER_ERROR =
@@ -36,43 +37,55 @@ export function installDesktopMobileAccessIpc(options: {
     }
   });
 
-  options.ipcMain.handle(DESKTOP_MOBILE_IPC.readState, async (event) => {
-    assertOwnedMainFrame(options.getWindow(), event, MOBILE_OWNER_ERROR);
-    return await options.mobileAccess.readState();
-  });
+  const registry = createDesktopIpcRegistry(options.ipcMain);
+  registry.handleOwned(
+    DESKTOP_MOBILE_IPC.readState,
+    options.getWindow,
+    MOBILE_OWNER_ERROR,
+    async () => await options.mobileAccess.readState(),
+  );
 
-  options.ipcMain.handle(DESKTOP_MOBILE_IPC.setEnabled, async (event, value) => {
-    assertOwnedMainFrame(options.getWindow(), event, MOBILE_OWNER_ERROR);
-    if (typeof value !== "boolean") {
-      throw new Error("Mobile access enabled flag must be a boolean");
-    }
-    return await options.mobileAccess.setEnabled(value);
-  });
+  registry.handleOwned(
+    DESKTOP_MOBILE_IPC.setEnabled,
+    options.getWindow,
+    MOBILE_OWNER_ERROR,
+    async (_event, _window, value) => {
+      if (typeof value !== "boolean") {
+        throw new Error("Mobile access enabled flag must be a boolean");
+      }
+      return await options.mobileAccess.setEnabled(value);
+    },
+  );
 
-  options.ipcMain.handle(DESKTOP_MOBILE_IPC.createPairing, async (event, value) => {
-    assertOwnedMainFrame(options.getWindow(), event, MOBILE_OWNER_ERROR);
-    if (value !== undefined && value !== null && typeof value !== "string") {
-      throw new Error("Mobile access host address must be a string");
-    }
-    const hostAddress = typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
-    return await options.mobileAccess.createPairing(
-      hostAddress === undefined ? undefined : { hostAddress },
-    );
-  });
+  registry.handleOwned(
+    DESKTOP_MOBILE_IPC.createPairing,
+    options.getWindow,
+    MOBILE_OWNER_ERROR,
+    async (_event, _window, value) => {
+      if (value !== undefined && value !== null && typeof value !== "string") {
+        throw new Error("Mobile access host address must be a string");
+      }
+      const hostAddress = typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+      return await options.mobileAccess.createPairing(
+        hostAddress === undefined ? undefined : { hostAddress },
+      );
+    },
+  );
 
-  options.ipcMain.handle(DESKTOP_MOBILE_IPC.revokeDevice, async (event, value) => {
-    assertOwnedMainFrame(options.getWindow(), event, MOBILE_OWNER_ERROR);
-    if (typeof value !== "string" || value.trim().length === 0 || value.length > 128) {
-      throw new Error("Mobile device ID is invalid");
-    }
-    return await options.mobileAccess.revokeDevice(value.trim());
-  });
+  registry.handleOwned(
+    DESKTOP_MOBILE_IPC.revokeDevice,
+    options.getWindow,
+    MOBILE_OWNER_ERROR,
+    async (_event, _window, value) => {
+      if (typeof value !== "string" || value.trim().length === 0 || value.length > 128) {
+        throw new Error("Mobile device ID is invalid");
+      }
+      return await options.mobileAccess.revokeDevice(value.trim());
+    },
+  );
 
   return () => {
     unsubscribe();
-    options.ipcMain.removeHandler(DESKTOP_MOBILE_IPC.readState);
-    options.ipcMain.removeHandler(DESKTOP_MOBILE_IPC.setEnabled);
-    options.ipcMain.removeHandler(DESKTOP_MOBILE_IPC.createPairing);
-    options.ipcMain.removeHandler(DESKTOP_MOBILE_IPC.revokeDevice);
+    registry.dispose();
   };
 }

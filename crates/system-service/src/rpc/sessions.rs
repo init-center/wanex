@@ -1,253 +1,251 @@
-use super::wire::{encode_response, optional_positive_i64, project_wire};
-use crate::generated::storage_rpc::SessionsStorageRpcCommand;
-use wanex_system_service::{
-    AdmitSessionInput, AppendSessionMessage, ApplySessionTurnControl, BeginProviderInvocation,
-    FinishProviderInvocation, ForkSession, InterruptSessionTurn, ListProviderInvocations,
-    ListSessionAttempts, ListSessionTurnControls, ListSessionTurns, ListSessions,
-    MarkProviderInvocationOutput, ReadUsageSummary, RenameSession, RequestSessionTurnCancel,
-    SearchSessions, SessionScope, SessionStateTransition, SessionTurnPageCursor, SettleSessionTurn,
-    StartSessionTurnAttempt, SteerSessionTurn, SubmitSessionTurn, SystemService,
-    SystemServiceError,
+use super::wire::{
+    encode_response, optional_positive_i64, take_field, take_optional_field, take_request, take_str,
 };
+use serde::Deserialize;
+use serde_json::{Map, Value};
+use wanex_system_service::{
+    AdmitSessionInput, AppendSessionMessage, ListSessionAttempts, ListSessionTurns, SessionScope,
+    SessionTurnPageCursor, SystemService, SystemServiceError,
+};
+
+#[derive(Deserialize)]
+struct ReadSessionAccountingWire {
+    session_id: String,
+    version: u64,
+    changes: bool,
+    after_revision: Option<i64>,
+    expected_revision: Option<i64>,
+}
+
+#[derive(Deserialize)]
+struct CheckpointSessionAccountingWire {
+    session_id: String,
+    version: u64,
+    expected_revision: i64,
+    context_revision: i64,
+    summary: Value,
+    state: Value,
+}
+
+#[derive(Deserialize)]
+struct ClaimSessionTitleWire {
+    session_id: String,
+    input_id: String,
+    turn_id: String,
+    operation_id: String,
+    fallback_title: String,
+}
+
+#[derive(Deserialize)]
+struct FinishSessionTitleWire {
+    session_id: String,
+    operation_id: String,
+    title: Option<String>,
+}
 
 pub(super) fn handle_sessions_request(
     service: &SystemService,
-    request: SessionsStorageRpcCommand,
+    command: &str,
+    mut body: Map<String, Value>,
 ) -> Result<String, SystemServiceError> {
-    match request {
-        SessionsStorageRpcCommand::ReadSessionAccountingCommand(command) => {
-            let request = command.request;
+    match command {
+        "read-session-accounting" => {
+            let request: ReadSessionAccountingWire = take_request(&mut body)?;
             encode_response(service.read_session_accounting(
                 &request.session_id,
-                request.version.get() as i64,
+                request.version as i64,
                 request.changes,
                 request.after_revision,
                 request.expected_revision,
             )?)
         }
-        SessionsStorageRpcCommand::CheckpointSessionAccountingCommand(command) => {
-            let request = command.request;
+        "checkpoint-session-accounting" => {
+            let request: CheckpointSessionAccountingWire = take_request(&mut body)?;
             encode_response(service.checkpoint_session_accounting(
                 &request.session_id,
-                request.version.get() as i64,
+                request.version as i64,
                 request.expected_revision,
                 request.context_revision,
                 &request.summary,
                 &request.state,
             )?)
         }
-        SessionsStorageRpcCommand::CreateSessionCommand(command) => {
-            let title_source = command.title_source.map(|value| value.to_string());
-            let kind = command.kind.0.map(|value| value.to_string());
-            let scope: Option<SessionScope> = project_wire(command.scope)?;
+        "create-session" => {
+            let id: Option<String> = take_optional_field(&mut body, "id")?;
+            let title: Option<String> = take_optional_field(&mut body, "title")?;
+            let kind: Option<String> = take_optional_field(&mut body, "kind")?;
+            let scope: Option<SessionScope> = take_optional_field(&mut body, "scope")?;
+            let title_source: Option<String> = take_optional_field(&mut body, "title_source")?;
             encode_response(service.create_session_with_title_source(
-                command.id.0.as_deref(),
-                command.title.0.as_deref(),
+                id.as_deref(),
+                title.as_deref(),
                 kind.as_deref(),
                 scope.as_ref(),
                 title_source.as_deref(),
             )?)
         }
-        SessionsStorageRpcCommand::GetSessionCommand(command) => {
-            encode_response(service.get_session(&command.id)?)
+        "get-session" => encode_response(service.get_session(&take_str(&mut body, "id")?)?),
+        "list-sessions" => encode_response(service.list_sessions(&take_request(&mut body)?)?),
+        "search-sessions" => encode_response(service.search_sessions(&take_request(&mut body)?)?),
+        "read-usage-summary" => {
+            encode_response(service.read_usage_summary(&take_request(&mut body)?)?)
         }
-        SessionsStorageRpcCommand::ListSessionsCommand(command) => {
-            let request: ListSessions = project_wire(command.request)?;
-            encode_response(service.list_sessions(&request)?)
-        }
-        SessionsStorageRpcCommand::SearchSessionsCommand(command) => {
-            let request: SearchSessions = project_wire(command.request)?;
-            encode_response(service.search_sessions(&request)?)
-        }
-        SessionsStorageRpcCommand::ReadUsageSummaryCommand(command) => {
-            let request: ReadUsageSummary = project_wire(command.request)?;
-            encode_response(service.read_usage_summary(&request)?)
-        }
-        SessionsStorageRpcCommand::ClaimSessionTitleCommand(command) => {
-            let request = command.request;
+        "claim-session-title" => {
+            let request: ClaimSessionTitleWire = take_request(&mut body)?;
             encode_response(service.claim_session_title(
                 &request.session_id,
                 &request.input_id,
                 &request.turn_id,
-                request.operation_id.as_str(),
-                request.fallback_title.as_str(),
+                &request.operation_id,
+                &request.fallback_title,
             )?)
         }
-        SessionsStorageRpcCommand::FinishSessionTitleCommand(command) => {
-            let request = command.request;
+        "finish-session-title" => {
+            let request: FinishSessionTitleWire = take_request(&mut body)?;
             encode_response(service.finish_session_title(
                 &request.session_id,
-                request.operation_id.as_str(),
-                request.title.0.as_deref(),
+                &request.operation_id,
+                request.title.as_deref(),
             )?)
         }
-        SessionsStorageRpcCommand::RenameSessionCommand(command) => {
-            let request: RenameSession = project_wire(command.request)?;
-            encode_response(service.rename_session(&request)?)
-        }
-        SessionsStorageRpcCommand::ArchiveSessionCommand(command) => {
-            let request: SessionStateTransition = project_wire(command.request)?;
-            encode_response(service.archive_session(&request)?)
-        }
-        SessionsStorageRpcCommand::DeleteArchivedSessionCommand(command) => {
-            let request: SessionStateTransition = project_wire(command.request)?;
-            service.delete_archived_session(&request)?;
+        "rename-session" => encode_response(service.rename_session(&take_request(&mut body)?)?),
+        "archive-session" => encode_response(service.archive_session(&take_request(&mut body)?)?),
+        "delete-archived-session" => {
+            service.delete_archived_session(&take_request(&mut body)?)?;
             Ok("null".to_string())
         }
-        SessionsStorageRpcCommand::ForkSessionCommand(command) => {
-            let request: ForkSession = project_wire(command.request)?;
-            encode_response(service.fork_session(&request)?)
-        }
-        SessionsStorageRpcCommand::RestoreSessionCommand(command) => {
-            let request: SessionStateTransition = project_wire(command.request)?;
-            encode_response(service.restore_session(&request)?)
-        }
-        SessionsStorageRpcCommand::AdmitSessionInputCommand(command) => {
+        "fork-session" => encode_response(service.fork_session(&take_request(&mut body)?)?),
+        "restore-session" => encode_response(service.restore_session(&take_request(&mut body)?)?),
+        "admit-session-input" => {
             let request = AdmitSessionInput {
-                id: command.id.0,
-                session_id: command.session_id,
-                principal_id: command.principal_id,
-                idempotency_key: command.idempotency_key,
-                input_type: Some(command.input_type.to_string()),
-                content: project_wire(command.content)?,
-                origin: project_wire(command.origin)?,
-                intent: command.intent.0.map(|value| value.to_string()),
+                id: take_optional_field(&mut body, "id")?,
+                session_id: take_str(&mut body, "session_id")?,
+                principal_id: take_str(&mut body, "principal_id")?,
+                idempotency_key: take_str(&mut body, "idempotency_key")?,
+                input_type: Some(take_str(&mut body, "input_type")?),
+                content: take_field(&mut body, "content")?,
+                origin: take_optional_field(&mut body, "origin")?,
+                intent: take_optional_field(&mut body, "intent")?,
             };
             encode_response(service.admit_session_input(&request)?)
         }
-        SessionsStorageRpcCommand::ReadSessionHistoryCommand(command) => {
-            encode_response(service.read_session_history(&command.session_id)?)
+        "read-session-history" => {
+            encode_response(service.read_session_history(&take_str(&mut body, "session_id")?)?)
         }
-        SessionsStorageRpcCommand::SubmitSessionTurnCommand(command) => {
-            let request: SubmitSessionTurn = project_wire(command.request)?;
-            encode_response(service.submit_session_turn(&request)?)
+        "submit-session-turn" => {
+            encode_response(service.submit_session_turn(&take_request(&mut body)?)?)
         }
-        SessionsStorageRpcCommand::StartSessionTurnAttemptCommand(command) => {
-            let request: StartSessionTurnAttempt = project_wire(command.request)?;
-            encode_response(service.start_session_turn_attempt(&request)?)
+        "start-session-turn-attempt" => {
+            encode_response(service.start_session_turn_attempt(&take_request(&mut body)?)?)
         }
-        SessionsStorageRpcCommand::SettleSessionTurnCommand(command) => {
-            let request: SettleSessionTurn = project_wire(command.request)?;
-            encode_response(service.settle_session_turn(&request)?)
+        "settle-session-turn" => {
+            encode_response(service.settle_session_turn(&take_request(&mut body)?)?)
         }
-        SessionsStorageRpcCommand::BeginProviderInvocationCommand(command) => {
-            let request: BeginProviderInvocation = project_wire(command.request)?;
-            encode_response(service.begin_provider_invocation(&request)?)
+        "begin-provider-invocation" => {
+            encode_response(service.begin_provider_invocation(&take_request(&mut body)?)?)
         }
-        SessionsStorageRpcCommand::CheckpointProviderInvocationCommand(command) => {
-            let request: wanex_system_service::CheckpointProviderInvocation =
-                project_wire(command.request)?;
-            encode_response(service.checkpoint_provider_invocation(&request)?)
+        "checkpoint-provider-invocation" => {
+            encode_response(service.checkpoint_provider_invocation(&take_request(&mut body)?)?)
         }
-        SessionsStorageRpcCommand::MarkProviderInvocationOutputCommand(command) => {
-            let request: MarkProviderInvocationOutput = project_wire(command.request)?;
-            encode_response(service.mark_provider_invocation_output(&request)?)
+        "mark-provider-invocation-output" => {
+            encode_response(service.mark_provider_invocation_output(&take_request(&mut body)?)?)
         }
-        SessionsStorageRpcCommand::FinishProviderInvocationCommand(command) => {
-            let request: FinishProviderInvocation = project_wire(command.request)?;
-            encode_response(service.finish_provider_invocation(&request)?)
+        "finish-provider-invocation" => {
+            encode_response(service.finish_provider_invocation(&take_request(&mut body)?)?)
         }
-        SessionsStorageRpcCommand::ListProviderInvocationsCommand(command) => {
-            let request: ListProviderInvocations = project_wire(command.request)?;
-            encode_response(service.list_provider_invocations(&request)?)
+        "list-provider-invocations" => {
+            encode_response(service.list_provider_invocations(&take_request(&mut body)?)?)
         }
-        SessionsStorageRpcCommand::RequestSessionTurnCancelCommand(command) => {
-            let request: RequestSessionTurnCancel = project_wire(command.request)?;
-            encode_response(service.request_session_turn_cancel(&request)?)
+        "request-session-turn-cancel" => {
+            encode_response(service.request_session_turn_cancel(&take_request(&mut body)?)?)
         }
-        SessionsStorageRpcCommand::InterruptSessionTurnCommand(command) => {
-            let request: InterruptSessionTurn = project_wire(command.request)?;
-            encode_response(service.interrupt_session_turn(&request)?)
+        "interrupt-session-turn" => {
+            encode_response(service.interrupt_session_turn(&take_request(&mut body)?)?)
         }
-        SessionsStorageRpcCommand::SteerSessionTurnCommand(command) => {
-            let request: SteerSessionTurn = project_wire(command.request)?;
-            encode_response(service.steer_session_turn(&request)?)
+        "steer-session-turn" => {
+            encode_response(service.steer_session_turn(&take_request(&mut body)?)?)
         }
-        SessionsStorageRpcCommand::ReadSessionTurnQueueCommand(command) => {
-            let request: wanex_system_service::ReadSessionTurnQueue =
-                project_wire(command.request)?;
-            encode_response(service.read_session_turn_queue(&request)?)
+        "read-session-turn-queue" => {
+            encode_response(service.read_session_turn_queue(&take_request(&mut body)?)?)
         }
-        SessionsStorageRpcCommand::MutateSessionTurnQueueCommand(command) => {
-            let request: wanex_system_service::MutateSessionTurnQueue =
-                project_wire(command.request)?;
-            encode_response(service.mutate_session_turn_queue(&request)?)
+        "mutate-session-turn-queue" => {
+            encode_response(service.mutate_session_turn_queue(&take_request(&mut body)?)?)
         }
-        SessionsStorageRpcCommand::ListSessionTurnControlsCommand(command) => {
-            let request: ListSessionTurnControls = project_wire(command.request)?;
-            encode_response(service.list_session_turn_controls(&request)?)
+        "list-session-turn-controls" => {
+            encode_response(service.list_session_turn_controls(&take_request(&mut body)?)?)
         }
-        SessionsStorageRpcCommand::ApplySessionTurnControlCommand(command) => {
-            let request: ApplySessionTurnControl = project_wire(command.request)?;
-            encode_response(service.apply_session_turn_control(&request)?)
+        "apply-session-turn-control" => {
+            encode_response(service.apply_session_turn_control(&take_request(&mut body)?)?)
         }
-        SessionsStorageRpcCommand::ListSessionInputsCommand(command) => {
-            let status = command.status.0.map(|value| value.to_string());
-            let limit = optional_positive_i64(command.limit, "session input limit")?;
+        "list-session-inputs" => {
+            let session_id = take_str(&mut body, "session_id")?;
+            let status: Option<String> = take_optional_field(&mut body, "status")?;
+            let limit: Option<u64> = take_optional_field(&mut body, "limit")?;
+            let transcript_inputs_only =
+                take_optional_field::<bool>(&mut body, "transcript_inputs_only")?.unwrap_or(false);
+            let limit = optional_positive_i64(limit, "session input limit")?;
             encode_response(service.list_session_input_window(
-                &command.session_id,
+                &session_id,
                 status.as_deref(),
                 limit,
-                command.transcript_inputs_only,
+                transcript_inputs_only,
             )?)
         }
-        SessionsStorageRpcCommand::ListSessionMessagesCommand(command) => {
-            if command.turn_ids.is_some() && command.before_sequence.is_some() {
+        "list-session-messages" => {
+            let session_id = take_str(&mut body, "session_id")?;
+            let turn_ids: Option<Vec<String>> = take_optional_field(&mut body, "turn_ids")?;
+            let before_sequence: Option<u64> = take_optional_field(&mut body, "before_sequence")?;
+            let limit: Option<u64> = take_optional_field(&mut body, "limit")?;
+            let include_superseded =
+                take_optional_field::<bool>(&mut body, "include_superseded")?.unwrap_or(false);
+            if turn_ids.is_some() && before_sequence.is_some() {
                 return Err(SystemServiceError::InvalidInput(
                     "session message turn_ids and before_sequence are mutually exclusive"
                         .to_string(),
                 ));
             }
-            if let Some(turn_ids) = command.turn_ids {
-                let turn_ids = turn_ids.into_iter().map(Into::into).collect::<Vec<_>>();
-                let limit = optional_positive_i64(command.limit, "session message limit")?;
+            if let Some(turn_ids) = turn_ids {
+                let limit = optional_positive_i64(limit, "session message limit")?;
                 return encode_response(service.list_session_messages_by_turn_ids_window(
-                    &command.session_id,
+                    &session_id,
                     &turn_ids,
                     limit,
                 )?);
             }
             let before_sequence =
-                optional_positive_i64(command.before_sequence, "session message before_sequence")?;
-            let limit = optional_positive_i64(command.limit, "session message limit")?;
+                optional_positive_i64(before_sequence, "session message before_sequence")?;
+            let limit = optional_positive_i64(limit, "session message limit")?;
             encode_response(service.list_session_message_history_window(
-                &command.session_id,
+                &session_id,
                 before_sequence,
                 limit,
-                command.include_superseded,
+                include_superseded,
             )?)
         }
-        SessionsStorageRpcCommand::ListSessionTurnsCommand(command) => {
-            if command.turn_ids.is_some()
-                && (command.state.0.is_some()
-                    || command.before.0.is_some()
-                    || command.limit.is_some())
-            {
+        "list-session-turns" => {
+            let session_id = take_str(&mut body, "session_id")?;
+            let state: Option<String> = take_optional_field(&mut body, "state")?;
+            let before: Option<SessionTurnPageCursor> = take_optional_field(&mut body, "before")?;
+            let limit: Option<u64> = take_optional_field(&mut body, "limit")?;
+            let turn_ids: Option<Vec<String>> = take_optional_field(&mut body, "turn_ids")?;
+            if turn_ids.is_some() && (state.is_some() || before.is_some() || limit.is_some()) {
                 return Err(SystemServiceError::InvalidInput(
                     "session turn turn_ids and history filters are mutually exclusive".to_string(),
                 ));
             }
-            match command.turn_ids {
+            match turn_ids {
                 Some(turn_ids) => {
-                    let turn_ids = turn_ids.into_iter().map(Into::into).collect::<Vec<_>>();
-                    encode_response(
-                        service.list_session_turns_by_ids(&command.session_id, &turn_ids)?,
-                    )
+                    encode_response(service.list_session_turns_by_ids(&session_id, &turn_ids)?)
                 }
                 None => {
-                    let before: Option<SessionTurnPageCursor> = project_wire(command.before)?;
-                    let limit = command
-                        .limit
-                        .map(|value| i64::try_from(value.get()))
-                        .transpose()
-                        .map_err(|_| {
-                            SystemServiceError::InvalidInput(
-                                "session turn limit exceeds signed integer range".to_string(),
-                            )
-                        })?;
+                    let limit = limit.map(i64::try_from).transpose().map_err(|_| {
+                        SystemServiceError::InvalidInput(
+                            "session turn limit exceeds signed integer range".to_string(),
+                        )
+                    })?;
                     let request = ListSessionTurns {
-                        session_id: command.session_id,
-                        state: command.state.0.map(|state| state.to_string()),
+                        session_id,
+                        state,
                         before,
                         limit,
                     };
@@ -255,30 +253,33 @@ pub(super) fn handle_sessions_request(
                 }
             }
         }
-        SessionsStorageRpcCommand::GetSessionTurnCommand(command) => {
-            encode_response(service.get_session_turn(&command.turn_id)?)
+        "get-session-turn" => {
+            encode_response(service.get_session_turn(&take_str(&mut body, "turn_id")?)?)
         }
-        SessionsStorageRpcCommand::ListSessionAttemptsCommand(command) => {
+        "list-session-attempts" => {
             let request = ListSessionAttempts {
-                turn_id: command.turn_id,
+                turn_id: take_str(&mut body, "turn_id")?,
             };
             encode_response(service.list_session_attempts(&request)?)
         }
-        SessionsStorageRpcCommand::AppendSessionMessageCommand(command) => {
+        "append-session-message" => {
             let request = AppendSessionMessage {
-                session_id: command.session_id,
-                turn_id: command.turn_id,
-                attempt_id: command.attempt_id,
-                input_id: command.input_id,
-                job_id: command.job_id,
-                worker_id: command.worker_id,
-                lease_token: command.lease_token,
-                idempotency_key: command.idempotency_key,
-                role: command.role.to_string(),
-                content: project_wire(command.content)?,
-                provider_state: project_wire(command.provider_state)?,
+                session_id: take_str(&mut body, "session_id")?,
+                turn_id: take_str(&mut body, "turn_id")?,
+                attempt_id: take_str(&mut body, "attempt_id")?,
+                input_id: take_str(&mut body, "input_id")?,
+                job_id: take_str(&mut body, "job_id")?,
+                worker_id: take_str(&mut body, "worker_id")?,
+                lease_token: take_str(&mut body, "lease_token")?,
+                idempotency_key: take_str(&mut body, "idempotency_key")?,
+                role: take_str(&mut body, "role")?,
+                content: take_field(&mut body, "content")?,
+                provider_state: take_optional_field(&mut body, "provider_state")?,
             };
             encode_response(service.append_session_message(&request)?)
         }
+        other => Err(SystemServiceError::Invariant(format!(
+            "unhandled sessions RPC command: {other}"
+        ))),
     }
 }

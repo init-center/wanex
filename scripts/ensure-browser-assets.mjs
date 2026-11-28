@@ -5,7 +5,7 @@ import { runProcessStep } from "./process-step.mjs";
 
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const assetsDir = join(rootDir, "target/browser-assets/assistant-ui");
-const REQUIRED_ASSETS = ["app.js", "app.css", "diagram.js"];
+const REQUIRED_ASSETS = ["app.js", "app.css", "diagram.js", "tree-qr.js"];
 
 export function hasBuiltBrowserAssets() {
   return REQUIRED_ASSETS.every((file) => existsSync(join(assetsDir, file)));

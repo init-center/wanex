@@ -131,16 +131,14 @@ function parseStorageRpcResponse(
     throw protocolTransportError("storage_rpc_request_id_mismatch")
   }
   if (value.ok === true) {
-    if (!hasExactKeys(value, ["storage_rpc_version", "request_id", "ok", "value"])) {
+    if (!Object.prototype.hasOwnProperty.call(value, "value")) {
       throw protocolTransportError("storage_rpc_invalid_response")
     }
     return value as unknown as StorageRpcSuccessEnvelope
   }
   if (value.ok === false) {
     if (
-      !hasExactKeys(value, ["storage_rpc_version", "request_id", "ok", "error"]) ||
       !isRecord(value.error) ||
-      !hasExactKeys(value.error, ["code", "message"]) ||
       typeof value.error.code !== "string" ||
       typeof value.error.message !== "string"
     ) {
@@ -154,13 +152,6 @@ function parseStorageRpcResponse(
 function validateDescriptor(value: unknown): asserts value is StorageRpcDescriptor {
   if (
     !isRecord(value) ||
-    !hasExactKeys(value, [
-      "selected_version",
-      "supported_versions",
-      "service_version",
-      "schema_sha256",
-      "capabilities"
-    ]) ||
     value.selected_version !== STORAGE_RPC_VERSION ||
     !Array.isArray(value.supported_versions) ||
     !value.supported_versions.includes(STORAGE_RPC_VERSION) ||
@@ -178,15 +169,6 @@ function protocolTransportError(code: string): StorageTransportError {
   return new StorageTransportError(`storage RPC protocol failure: ${code}`, {
     code
   })
-}
-
-function hasExactKeys(
-  value: Readonly<Record<string, unknown>>,
-  expected: readonly string[]
-): boolean {
-  const actual = Object.keys(value).sort()
-  return actual.length === expected.length &&
-    [...expected].sort().every((key, index) => actual[index] === key)
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

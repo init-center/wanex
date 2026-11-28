@@ -1,59 +1,48 @@
-use super::wire::{encode_response, project_wire};
-use crate::generated::storage_rpc::MediaGenerationStorageRpcCommand;
-use wanex_system_service::{
-    AcceptMediaGenerationOperation, BeginMediaGenerationOperation,
-    CompleteMediaGenerationOperation, GetMediaGenerationOperation, ListMediaGenerationOperations,
-    RecordMediaGenerationOutputs, RequestMediaGenerationCancel, SettleMediaGenerationOperation,
-    SubmitMediaGenerationOperation, SuspendMediaGenerationOperation, SystemService,
-    SystemServiceError,
-};
+use super::wire::{encode_response, take_request, take_str};
+use serde_json::{Map, Value};
+use wanex_system_service::{GetMediaGenerationOperation, SystemService, SystemServiceError};
 
 pub(super) fn handle_media_generation_request(
     service: &SystemService,
-    request: MediaGenerationStorageRpcCommand,
+    command: &str,
+    mut body: Map<String, Value>,
 ) -> Result<String, SystemServiceError> {
-    match request {
-        MediaGenerationStorageRpcCommand::SubmitMediaGenerationCommand(command) => {
-            let request: SubmitMediaGenerationOperation = project_wire(command.request)?;
-            encode_response(service.submit_media_generation(&request)?)
+    match command {
+        "submit-media-generation" => {
+            encode_response(service.submit_media_generation(&take_request(&mut body)?)?)
         }
-        MediaGenerationStorageRpcCommand::BeginMediaGenerationCommand(command) => {
-            let request: BeginMediaGenerationOperation = project_wire(command.request)?;
-            encode_response(service.begin_media_generation(&request)?)
+        "begin-media-generation" => {
+            encode_response(service.begin_media_generation(&take_request(&mut body)?)?)
         }
-        MediaGenerationStorageRpcCommand::AcceptMediaGenerationCommand(command) => {
-            let request: AcceptMediaGenerationOperation = project_wire(command.request)?;
-            encode_response(service.accept_media_generation(&request)?)
+        "accept-media-generation" => {
+            encode_response(service.accept_media_generation(&take_request(&mut body)?)?)
         }
-        MediaGenerationStorageRpcCommand::SuspendMediaGenerationCommand(command) => {
-            let request: SuspendMediaGenerationOperation = project_wire(command.request)?;
-            encode_response(service.suspend_media_generation(&request)?)
+        "suspend-media-generation" => {
+            encode_response(service.suspend_media_generation(&take_request(&mut body)?)?)
         }
-        MediaGenerationStorageRpcCommand::RecordMediaGenerationOutputsCommand(command) => {
-            let request: RecordMediaGenerationOutputs = project_wire(command.request)?;
-            encode_response(service.record_media_generation_outputs(&request)?)
+        "record-media-generation-outputs" => {
+            encode_response(service.record_media_generation_outputs(&take_request(&mut body)?)?)
         }
-        MediaGenerationStorageRpcCommand::CompleteMediaGenerationCommand(command) => {
-            let request: CompleteMediaGenerationOperation = project_wire(command.request)?;
-            encode_response(service.complete_media_generation(&request)?)
+        "complete-media-generation" => {
+            encode_response(service.complete_media_generation(&take_request(&mut body)?)?)
         }
-        MediaGenerationStorageRpcCommand::SettleMediaGenerationCommand(command) => {
-            let request: SettleMediaGenerationOperation = project_wire(command.request)?;
-            encode_response(service.settle_media_generation(&request)?)
+        "settle-media-generation" => {
+            encode_response(service.settle_media_generation(&take_request(&mut body)?)?)
         }
-        MediaGenerationStorageRpcCommand::RequestMediaGenerationCancelCommand(command) => {
-            let request: RequestMediaGenerationCancel = project_wire(command.request)?;
-            encode_response(service.request_media_generation_cancel(&request)?)
+        "request-media-generation-cancel" => {
+            encode_response(service.request_media_generation_cancel(&take_request(&mut body)?)?)
         }
-        MediaGenerationStorageRpcCommand::GetMediaGenerationCommand(command) => {
+        "get-media-generation" => {
             let request = GetMediaGenerationOperation {
-                operation_id: command.operation_id,
+                operation_id: take_str(&mut body, "operation_id")?,
             };
             encode_response(service.get_media_generation(&request)?)
         }
-        MediaGenerationStorageRpcCommand::ListMediaGenerationCommand(command) => {
-            let request: ListMediaGenerationOperations = project_wire(command.request)?;
-            encode_response(service.list_media_generations(&request)?)
+        "list-media-generation" => {
+            encode_response(service.list_media_generations(&take_request(&mut body)?)?)
         }
+        other => Err(SystemServiceError::Invariant(format!(
+            "unhandled media-generation RPC command: {other}"
+        ))),
     }
 }

@@ -16,7 +16,6 @@ export { surfaceClientContractScenario } from "./assistant/surface-client-scenar
 export { surfaceMessageTransportScenario } from "./assistant/surface-message-transport-scenario.js"
 export { webSurfaceContractScenario } from "./assistant/web-surface-scenario.js"
 export { assistantHostContractScenario } from "./assistant/assistant-host-scenario.js"
-export { assistantDesktopHostContractScenario } from "./assistant/assistant-desktop-host-scenario.js"
 export { feedbackMatrixScenario } from "./assistant/feedback-matrix-scenario.js"
 export { conversationLifecycleScenario } from "./assistant/conversation-lifecycle-scenario.js"
 export { recoveryReviewScenario } from "./assistant/recovery-review-scenario.js"

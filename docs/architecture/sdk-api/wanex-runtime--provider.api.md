@@ -813,6 +813,9 @@ export function parseProviderCallEvent(event: Pick<RuntimeEvent, "type" | "scope
 } | undefined;
 
 // @public (undocumented)
+export function parseRetryAfter(value: string | null | undefined): number | undefined;
+
+// @public (undocumented)
 type PlanEventType = "plan.proposal.created" | "plan.proposal.operation_recorded" | "plan.proposal.execution_bound";
 
 // @public (undocumented)
@@ -1256,7 +1259,7 @@ type ProviderStreamBody = AsyncIterable<Uint8Array | string>;
 
 // @public (undocumented)
 export class ProviderStreamError extends Error {
-    constructor(error: ProviderError, outputObserved: boolean);
+    constructor(error: ProviderError, outputObserved: boolean, cause?: unknown);
     // (undocumented)
     readonly detail: ProviderError & {
         readonly outputObserved: boolean;

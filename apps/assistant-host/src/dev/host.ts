@@ -1,4 +1,5 @@
 import { DIAGRAM_SCRIPT } from "@wanex/assistant-ui/generated/diagram-script"
+import { TREE_QR_SCRIPT } from "@wanex/assistant-ui/generated/tree-qr-script"
 import { rm } from "node:fs/promises"
 import { CLIENT_SCRIPT } from "@wanex/assistant-ui/generated/client-script"
 import { STYLESHEET } from "@wanex/assistant-ui/generated/stylesheet"
@@ -34,7 +35,7 @@ export async function startAssistantDemoHost(
   const storeDir = await ensureLocalDemoStoreDir(options.storeDir)
   const cleanupDir = options.storeDir === undefined ? storeDir : undefined
   const assistantApp = await startAssistantWebApp({
-    browserAssets: { clientScript: CLIENT_SCRIPT, stylesheet: STYLESHEET, diagramScript: DIAGRAM_SCRIPT },
+    browserAssets: { clientScript: CLIENT_SCRIPT, stylesheet: STYLESHEET, diagramScript: DIAGRAM_SCRIPT, treeQrScript: TREE_QR_SCRIPT },
     storage: {
       kind: "store-dir",
       storeDir

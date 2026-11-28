@@ -21,6 +21,8 @@ export interface WebBrowserAssets {
   readonly clientScript: string;
   readonly stylesheet: string;
   readonly diagramScript: string;
+  /** Optional lazy ES module bundle for 3D WebGPU/WebGL2 MagicTreeQr rendering (`/assets/tree-qr.js`). */
+  readonly treeQrScript?: string;
   /** When true, the HTML document loads `/assets/app.js` as an ES module (supporting code-split chunks). */
   readonly scriptModule?: boolean;
   /** Optional lazy disk/ASAR asset reader for `/assets/*` and `/assets/chunks/*.js`. */

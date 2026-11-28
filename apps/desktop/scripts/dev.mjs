@@ -110,6 +110,7 @@ export async function buildDesktopDevelopment({ root, outDir, onInput = () => {}
   const { ensureBrowserAssetsBuilt } = await import("../../../scripts/ensure-browser-assets.mjs");
   await ensureBrowserAssetsBuilt();
   const diagramScript = await readFile(join(root, "target/browser-assets/assistant-ui/diagram.js"), "utf8");
+  const treeQrScript = await readFile(join(root, "target/browser-assets/assistant-ui/tree-qr.js"), "utf8");
   const { modules: terminalModules, ...terminalFrame } = await buildTerminalFrame(root, join(outDir, "terminal-frame"));
   await rm(join(outDir, "terminal-frame"), { recursive: true, force: true });
   const replacement = "\0wanex-desktop-development";
@@ -122,7 +123,7 @@ export async function buildDesktopDevelopment({ root, outDir, onInput = () => {}
     },
     load(id) {
       if (id === replacement) return `import {createDesktopDevelopment} from ${JSON.stringify(join(root, "apps/desktop/src/development-runtime.ts"))}; export const desktopDevelopment = createDesktopDevelopment(${JSON.stringify(root)}, {userDataPath:process.env.WANEX_DESKTOP_DEV_USER_DATA,port:process.env.WANEX_DESKTOP_DEV_PORT});`;
-      if (id === renderer) return `export const desktopRendererAssets = {clientScript:'/* Vite development */',stylesheet:'/* Vite development */',diagramScript:${JSON.stringify(diagramScript)},terminalFrame:${JSON.stringify(terminalFrame)}};`;
+      if (id === renderer) return `export const desktopRendererAssets = {clientScript:'/* Vite development */',stylesheet:'/* Vite development */',diagramScript:${JSON.stringify(diagramScript)},treeQrScript:${JSON.stringify(treeQrScript)},terminalFrame:${JSON.stringify(terminalFrame)}};`;
       if (isAbsolute(id)) onInput(id);
     },
   };

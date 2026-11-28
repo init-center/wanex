@@ -18,9 +18,7 @@ export class ExecutionAbortedError extends Error {
 export class ExecutionCleanupRequiredError extends Error {
   constructor(cause?: unknown) {
     super(
-      cause === undefined
-        ? "execution process tree cleanup could not be proven"
-        : `execution process tree cleanup could not be proven: ${errorMessage(cause)}`,
+      "execution process tree cleanup could not be proven",
       cause === undefined ? undefined : { cause }
     )
     this.name = "ExecutionCleanupRequiredError"

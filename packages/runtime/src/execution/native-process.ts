@@ -233,7 +233,7 @@ export class NativeExecutionProcess implements ExecutionProcess {
     } catch (error) {
       if (error instanceof UnsupportedExecutionCapabilityError) throw error;
       if (isSafePreSpawnFailure(error)) throw error;
-      throw new ExecutionCleanupRequiredError();
+      throw new ExecutionCleanupRequiredError(error);
     }
     return new SupervisedExecutionTerminalProcess({
       request,
@@ -291,7 +291,7 @@ export class NativeExecutionProcess implements ExecutionProcess {
     } catch (error) {
       if (error instanceof UnsupportedExecutionCapabilityError) throw error;
       if (isSafePreSpawnFailure(error)) throw error;
-      throw new ExecutionCleanupRequiredError();
+      throw new ExecutionCleanupRequiredError(error);
     }
     const managed = new SupervisedManagedExecutionProcess({
       request,
@@ -415,9 +415,9 @@ export class NativeExecutionProcess implements ExecutionProcess {
         stdout: evidence.stdout,
         stderr: evidence.stderr,
       };
-    } catch {
+    } catch (error) {
       await run.terminate(requestedTermination ?? "cancelled").catch(() => {});
-      throw new ExecutionCleanupRequiredError();
+      throw new ExecutionCleanupRequiredError(error);
     } finally {
       if (timeout !== undefined) clearTimeout(timeout);
       request.signal?.removeEventListener("abort", abort);

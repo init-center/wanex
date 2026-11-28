@@ -217,8 +217,7 @@ class NativeChildTerminalProcess implements ChildInteractiveTerminalProcess {
     const frame = await this.transport.readFrame(Date.now() + this.startupTimeoutMs);
     if (
       !this.transport.matchesAttemptIdentity(frame) ||
-      frame.kind !== "workspace_child_ready" ||
-      Object.keys(frame).length !== 6
+      frame.kind !== "workspace_child_ready"
     ) {
       throw this.transport.failure(
         "invalid_protocol",
@@ -333,7 +332,7 @@ class NativeChildTerminalProcess implements ChildInteractiveTerminalProcess {
   }
 
   private decodeOutput(frame: Record<string, unknown>): Buffer {
-    if (Object.keys(frame).length !== 7 || typeof frame.data_base64 !== "string") {
+    if (typeof frame.data_base64 !== "string") {
       throw this.transport.failure(
         "invalid_protocol",
         "workspace child terminal output frame is invalid",
@@ -411,8 +410,7 @@ class NativeChildProcess implements ChildManagedProcess {
     const frame = await this.transport.readFrame(Date.now() + this.startupTimeoutMs);
     if (
       !this.transport.matchesAttemptIdentity(frame) ||
-      frame.kind !== "workspace_child_ready" ||
-      Object.keys(frame).length !== 6
+      frame.kind !== "workspace_child_ready"
     ) {
       throw this.transport.failure(
         "invalid_protocol",
@@ -526,7 +524,7 @@ class NativeChildProcess implements ChildManagedProcess {
     frame: Record<string, unknown>,
     stream: "stdout" | "stderr",
   ): Buffer {
-    if (Object.keys(frame).length !== 7 || typeof frame.data_base64 !== "string") {
+    if (typeof frame.data_base64 !== "string") {
       throw this.transport.failure(
         "invalid_protocol",
         `workspace child ${stream} frame is invalid`,
@@ -566,7 +564,6 @@ function parseTerminal(
     "stderr_truncated",
   ];
   if (
-    Object.keys(frame).length !== keys.length ||
     !keys.every((key) => key in frame) ||
     (frame.exit_code !== null && !Number.isSafeInteger(frame.exit_code)) ||
     (frame.signal !== null && typeof frame.signal !== "string") ||
@@ -641,7 +638,6 @@ function parseInteractiveTerminal(
     "output_truncated",
   ];
   if (
-    Object.keys(frame).length !== keys.length ||
     !keys.every((key) => key in frame) ||
     (frame.exit_code !== null && !Number.isSafeInteger(frame.exit_code)) ||
     (frame.signal !== null && typeof frame.signal !== "string") ||

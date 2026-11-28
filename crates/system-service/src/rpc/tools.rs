@@ -1,64 +1,51 @@
-use super::wire::{encode_response, project_wire};
-use crate::generated::storage_rpc::ToolsStorageRpcCommand;
-use wanex_system_service::{
-    BeginToolExecution, DeferToolExecution, FinishToolExecution, GetToolExecutionByCall,
-    ListToolActivities, ListToolExecutionAttempts, ListToolExecutions,
-    RequireToolExecutionRecovery, ResolveToolExecutionApproval, ResolveToolExecutionRecovery,
-    SystemService, SystemServiceError,
-};
+use super::wire::{encode_response, take_request, take_str};
+use serde_json::{Map, Value};
+use wanex_system_service::{SystemService, SystemServiceError};
 
 pub(super) fn handle_tools_request(
     service: &SystemService,
-    request: ToolsStorageRpcCommand,
+    command: &str,
+    mut body: Map<String, Value>,
 ) -> Result<String, SystemServiceError> {
-    match request {
-        ToolsStorageRpcCommand::ResolveToolUserInputCommand(command) => {
-            let request: wanex_system_service::ResolveToolUserInput =
-                project_wire(command.request)?;
-            encode_response(service.resolve_tool_user_input(&request)?)
+    match command {
+        "resolve-tool-user-input" => {
+            encode_response(service.resolve_tool_user_input(&take_request(&mut body)?)?)
         }
-        ToolsStorageRpcCommand::BeginToolExecutionCommand(command) => {
-            let request: BeginToolExecution = project_wire(command.request)?;
-            encode_response(service.begin_tool_execution(&request)?)
+        "begin-tool-execution" => {
+            encode_response(service.begin_tool_execution(&take_request(&mut body)?)?)
         }
-        ToolsStorageRpcCommand::DeferToolExecutionCommand(command) => {
-            let request: DeferToolExecution = project_wire(command.request)?;
-            encode_response(service.defer_tool_execution(&request)?)
+        "defer-tool-execution" => {
+            encode_response(service.defer_tool_execution(&take_request(&mut body)?)?)
         }
-        ToolsStorageRpcCommand::FinishToolExecutionCommand(command) => {
-            let request: FinishToolExecution = project_wire(command.request)?;
-            encode_response(service.finish_tool_execution(&request)?)
+        "finish-tool-execution" => {
+            encode_response(service.finish_tool_execution(&take_request(&mut body)?)?)
         }
-        ToolsStorageRpcCommand::RequireToolExecutionRecoveryCommand(command) => {
-            let request: RequireToolExecutionRecovery = project_wire(command.request)?;
-            encode_response(service.require_tool_execution_recovery(&request)?)
+        "require-tool-execution-recovery" => {
+            encode_response(service.require_tool_execution_recovery(&take_request(&mut body)?)?)
         }
-        ToolsStorageRpcCommand::ResolveToolExecutionRecoveryCommand(command) => {
-            let request: ResolveToolExecutionRecovery = project_wire(command.request)?;
-            encode_response(service.resolve_tool_execution_recovery(&request)?)
+        "resolve-tool-execution-recovery" => {
+            encode_response(service.resolve_tool_execution_recovery(&take_request(&mut body)?)?)
         }
-        ToolsStorageRpcCommand::ResolveToolExecutionApprovalCommand(command) => {
-            let request: ResolveToolExecutionApproval = project_wire(command.request)?;
-            encode_response(service.resolve_tool_execution_approval(&request)?)
+        "resolve-tool-execution-approval" => {
+            encode_response(service.resolve_tool_execution_approval(&take_request(&mut body)?)?)
         }
-        ToolsStorageRpcCommand::GetToolExecutionCommand(command) => {
-            encode_response(service.get_tool_execution(&command.execution_id)?)
+        "get-tool-execution" => {
+            encode_response(service.get_tool_execution(&take_str(&mut body, "execution_id")?)?)
         }
-        ToolsStorageRpcCommand::GetToolExecutionByCallCommand(command) => {
-            let request: GetToolExecutionByCall = project_wire(command.request)?;
-            encode_response(service.get_tool_execution_by_call(&request)?)
+        "get-tool-execution-by-call" => {
+            encode_response(service.get_tool_execution_by_call(&take_request(&mut body)?)?)
         }
-        ToolsStorageRpcCommand::ListToolExecutionsCommand(command) => {
-            let request: ListToolExecutions = project_wire(command.request)?;
-            encode_response(service.list_tool_executions(&request)?)
+        "list-tool-executions" => {
+            encode_response(service.list_tool_executions(&take_request(&mut body)?)?)
         }
-        ToolsStorageRpcCommand::ListToolActivitiesCommand(command) => {
-            let request: ListToolActivities = project_wire(command.request)?;
-            encode_response(service.list_tool_activities(&request)?)
+        "list-tool-activities" => {
+            encode_response(service.list_tool_activities(&take_request(&mut body)?)?)
         }
-        ToolsStorageRpcCommand::ListToolExecutionAttemptsCommand(command) => {
-            let request: ListToolExecutionAttempts = project_wire(command.request)?;
-            encode_response(service.list_tool_execution_attempts(&request)?)
+        "list-tool-execution-attempts" => {
+            encode_response(service.list_tool_execution_attempts(&take_request(&mut body)?)?)
         }
+        other => Err(SystemServiceError::Invariant(format!(
+            "unhandled tools RPC command: {other}"
+        ))),
     }
 }

@@ -26,20 +26,29 @@ export async function handleProviderManagement(request: {
   let command: ReturnType<typeof parseProviderConnectionCommand> | undefined
   let connectionId: string | undefined
   if (request.request.method === "DELETE") {
-    if (!isRecord(body) || Object.keys(body).length !== 1 || typeof body.connectionId !== "string" || !body.connectionId.trim() || Buffer.byteLength(body.connectionId, "utf8") > 256) throw new WebHostHttpError(400, "invalid_provider_mutation", "invalid provider disconnect request")
+    if (!isRecord(body) || typeof body.connectionId !== "string" || !body.connectionId.trim() || Buffer.byteLength(body.connectionId, "utf8") > 256) throw new WebHostHttpError(400, "invalid_provider_mutation", "invalid provider disconnect request")
     connectionId = body.connectionId
   } else {
     try { command = parseProviderConnectionCommand(body) }
-    catch { throw new WebHostHttpError(400, "invalid_provider_mutation", "invalid provider connection request") }
+    catch (error) {
+      throw new WebHostHttpError(
+        400,
+        "invalid_provider_mutation",
+        error instanceof Error && error.message.length > 0
+          ? error.message
+          : "invalid provider connection request"
+      )
+    }
   }
   let result
   try {
     if (connectionId !== undefined) result = await providers.removeProvider({ connectionId })
     else {
-      if (providers.configureConnection === undefined || command === undefined) throw new Error("connection configuration unavailable")
+      if (providers.configureConnection === undefined || command === undefined) throw new WebHostHttpError(404, "not_found", "connection configuration unavailable")
       result = await providers.configureConnection(command)
     }
   } catch (error) {
+    if (error instanceof WebHostHttpError) throw error
     if (error instanceof ProviderModelDiscoveryError) throw new WebHostHttpError(error.statusCode, error.code, error.message)
     throw new WebHostHttpError(500, "provider_mutation_failed", connectionId !== undefined ? "Provider could not be removed" : "Provider could not be saved")
   }

@@ -32,6 +32,7 @@ import {
 } from "./command-input-schema-scalar.js"
 
 const COMMON_KEYS = ["type", "title", "description", "default", "enum"]
+const UTF8_ENCODER = new TextEncoder()
 
 export function parseAppCommandInputSchema(
   input: unknown,
@@ -52,7 +53,7 @@ export function parseAppCommandInputSchema(
       fail("invalid", "/type", "command input schema root type must be object")
     }
     const serialized = JSON.stringify(schema)
-    const bytes = utf8ByteLength(serialized)
+    const bytes = UTF8_ENCODER.encode(serialized).byteLength
     if (bytes > limits.maxSerializedBytes) {
       fail(
         "limit_exceeded",
@@ -72,38 +73,8 @@ export function parseAppCommandInputSchema(
         }
       }
     }
-    return {
-      ok: false,
-      error: {
-        code: "invalid",
-        path: "/",
-        message: "command input schema could not be read safely"
-      }
-    }
+    throw error
   }
-}
-
-function utf8ByteLength(value: string): number {
-  let bytes = 0
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index)
-    if (code <= 0x7f) {
-      bytes += 1
-    } else if (code <= 0x7ff) {
-      bytes += 2
-    } else if (code >= 0xd800 && code <= 0xdbff) {
-      const next = value.charCodeAt(index + 1)
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        bytes += 4
-        index += 1
-      } else {
-        bytes += 3
-      }
-    } else {
-      bytes += 3
-    }
-  }
-  return bytes
 }
 
 function parseSchemaNode(

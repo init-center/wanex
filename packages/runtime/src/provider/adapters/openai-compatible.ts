@@ -9,6 +9,7 @@ import type {
 } from "@wanex/protocol"
 import { assertConversationModelSupported } from "../model-descriptor.js"
 import {
+  MissingRequiredProviderStateError,
   providerErrorEvent,
   providerStreamFailureEvent
 } from "../errors.js"
@@ -417,13 +418,6 @@ function openAIMessageContent(message: PreparedProviderReplayMessage): JsonValue
       }
     ]
   })
-}
-
-export class MissingRequiredProviderStateError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = "MissingRequiredProviderStateError"
-  }
 }
 
 function normalizeOpenAIUsage(value: unknown): ProviderUsage | undefined {

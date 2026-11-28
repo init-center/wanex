@@ -6,6 +6,7 @@ import {
   CLIENT_SCRIPT_PATH,
   DIAGRAM_SCRIPT_PATH,
   STYLESHEET_PATH,
+  TREE_QR_SCRIPT_PATH,
   renderDocument
 } from "./browser-client.js"
 import {
@@ -666,6 +667,13 @@ export function tryServeBrowserAsset(
     const content = browserAssets.readAsset?.(path) ?? browserAssets.diagramScript
     sendDiagramScript(response, content)
     return true
+  }
+  if (path === TREE_QR_SCRIPT_PATH) {
+    const content = browserAssets.readAsset?.(path) ?? browserAssets.treeQrScript
+    if (content !== null && content !== undefined && content.length > 0) {
+      sendJavascript(response, content)
+      return true
+    }
   }
   if (SAFE_CHUNK_PATH.test(path) && browserAssets.readAsset !== undefined) {
     const content = browserAssets.readAsset(path)

@@ -510,10 +510,12 @@ async function start(): Promise<void> {
       executionEnvironment: "platform-sandbox" as const,
       commandPrograms: [...resolveDesktopWorkspaceCommandPrograms(process.platform)],
       taskProfilePolicy: createDesktopWorkspaceTaskProfilePolicy({
-        filePath: join(
-          app.getPath("userData"),
-          "workspace-task-profile-trust-v2.json",
-        ),
+        getConfiguration: () => {
+          if (assistant === undefined) {
+            throw new Error("Assistant configuration is not ready");
+          }
+          return assistant.configuration;
+        },
         confirm: async (request) => {
           const labels = requiredNativeLocalization().taskProfileTrustText();
           const message = {

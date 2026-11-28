@@ -1,8 +1,8 @@
 use super::ownership::{configure_process_group, signal_name, ChildOwnership};
 use super::protocol::{
-    control_matches, read_control, spawn_output_reader, write_json, write_output, ControlResult,
-    Event, OutputState, ReadyFrame, StartFrame, TerminalFrame, TerminationRequest,
-    DEFAULT_GRACE_MS, MAX_STDIN_BYTES, PROTOCOL,
+    control_matches, read_control, spawn_output_reader, write_json, write_output, ControlCommand,
+    ControlResult, Event, OutputState, ReadyFrame, StartFrame, TerminalFrame, TerminateReason,
+    TerminationRequest, DEFAULT_GRACE_MS, MAX_STDIN_BYTES, PROTOCOL,
 };
 use crate::{Result, SystemServiceError};
 use base64::Engine;
@@ -632,42 +632,37 @@ pub(super) fn run_child_loop(
                     tracker.mark_ambiguous("control_identity_mismatch");
                     continue;
                 }
-                if frame.command == "terminate"
-                    && matches!(frame.reason.as_deref(), Some("cancelled" | "timed_out"))
-                    && frame.data_base64.is_none()
-                {
-                    if tracker.termination.is_none() {
-                        tracker.termination = Some(match frame.reason.as_deref() {
-                            Some("timed_out") => TerminationRequest::TimedOut,
-                            _ => TerminationRequest::Cancelled,
-                        });
-                    }
-                } else if frame.command == "stdin"
-                    && start.stdin_mode == "open"
-                    && frame.reason.is_none()
-                    && frame.data_base64.is_some()
-                    && child_stdin.is_some()
-                {
-                    let decoded = frame.data_base64.as_deref().and_then(|value| {
-                        base64::engine::general_purpose::STANDARD.decode(value).ok()
-                    });
-                    if let Some(bytes) = decoded.filter(|bytes| bytes.len() <= MAX_STDIN_BYTES) {
-                        if child_stdin.as_mut().is_some_and(|input| {
-                            input.write_all(&bytes).and_then(|_| input.flush()).is_ok()
-                        }) {
-                            continue;
+                match frame.command {
+                    ControlCommand::Terminate { reason } => {
+                        if tracker.termination.is_none() {
+                            tracker.termination = Some(match reason {
+                                TerminateReason::TimedOut => TerminationRequest::TimedOut,
+                                TerminateReason::Cancelled => TerminationRequest::Cancelled,
+                            });
                         }
                     }
-                    tracker.mark_ambiguous("stdin_write_failed");
-                } else if frame.command == "stdin_close"
-                    && start.stdin_mode == "open"
-                    && frame.reason.is_none()
-                    && frame.data_base64.is_none()
-                    && child_stdin.is_some()
-                {
-                    drop(child_stdin.take());
-                } else {
-                    tracker.mark_ambiguous("control_command_invalid");
+                    ControlCommand::Stdin { data_base64 }
+                        if start.stdin_mode == "open" && child_stdin.is_some() =>
+                    {
+                        let decoded = base64::engine::general_purpose::STANDARD
+                            .decode(&data_base64)
+                            .ok();
+                        if let Some(bytes) = decoded.filter(|bytes| bytes.len() <= MAX_STDIN_BYTES)
+                        {
+                            if child_stdin.as_mut().is_some_and(|input| {
+                                input.write_all(&bytes).and_then(|_| input.flush()).is_ok()
+                            }) {
+                                continue;
+                            }
+                        }
+                        tracker.mark_ambiguous("stdin_write_failed");
+                    }
+                    ControlCommand::StdinClose {}
+                        if start.stdin_mode == "open" && child_stdin.is_some() =>
+                    {
+                        drop(child_stdin.take());
+                    }
+                    _ => tracker.mark_ambiguous("control_command_invalid"),
                 }
             }
             Ok(Event::Control(ControlResult::Eof)) => {

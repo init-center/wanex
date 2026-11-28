@@ -1,13 +1,52 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { encodeQrMatrix, encodeQrRoundedSvg } from "./qr-svg.js";
+import { encodeQrMatrix, encodeQrRoundedSvg, type QrMatrix } from "./qr-svg.js";
 import {
-  buildTreeQrScene,
   pickRandomTreePalette,
   type TreeQrPalette,
-  type TreeQrScene,
-} from "./tree-qr-scene.js";
+} from "./tree-qr-palette.js";
+import type { TreeQrScene } from "./tree-qr-scene.js";
 import type { TreeQrRenderer } from "./tree-qr-webgpu.js";
 import styles from "./magic-tree-qr.module.css";
+
+declare const __WANEX_BROWSER_BUNDLE__: boolean | undefined;
+
+interface TreeQrEngineModule {
+  readonly buildTreeQrScene: (matrix: QrMatrix, seed: number) => TreeQrScene;
+  readonly createWebGpuTreeQrRenderer: (
+    canvas: HTMLCanvasElement,
+    scene: TreeQrScene,
+    palette: TreeQrPalette,
+  ) => Promise<TreeQrRenderer | null>;
+  readonly createWebGl2TreeQrRenderer: (
+    canvas: HTMLCanvasElement,
+    scene: TreeQrScene,
+    palette: TreeQrPalette,
+  ) => TreeQrRenderer | null;
+}
+
+const TREE_QR_ASSET_PATH = "/assets/tree-qr.js";
+let cachedTreeQrEngine: Promise<TreeQrEngineModule> | undefined;
+
+function loadTreeQrEngine(): Promise<TreeQrEngineModule> {
+  if (cachedTreeQrEngine !== undefined) return cachedTreeQrEngine;
+  const loading: Promise<TreeQrEngineModule> =
+    typeof __WANEX_BROWSER_BUNDLE__ !== "undefined" && __WANEX_BROWSER_BUNDLE__
+      ? (import(/* @vite-ignore */ TREE_QR_ASSET_PATH) as Promise<TreeQrEngineModule>)
+      : Promise.all([
+          import("./tree-qr-scene.js"),
+          import("./tree-qr-webgpu.js"),
+          import("./tree-qr-webgl.js"),
+        ]).then(([sceneMod, webgpuMod, webglMod]) => ({
+          buildTreeQrScene: sceneMod.buildTreeQrScene,
+          createWebGpuTreeQrRenderer: webgpuMod.createWebGpuTreeQrRenderer,
+          createWebGl2TreeQrRenderer: webglMod.createWebGl2TreeQrRenderer,
+        }));
+  cachedTreeQrEngine = loading.catch((error: unknown) => {
+    if (cachedTreeQrEngine === loading) cachedTreeQrEngine = undefined;
+    throw error;
+  });
+  return cachedTreeQrEngine;
+}
 
 export interface MagicTreeQrLabels {
   readonly showTree: string;
@@ -113,7 +152,8 @@ export function QrCode({
 }
 
 interface PreparedTreeQr {
-  readonly scene: TreeQrScene;
+  readonly matrix: QrMatrix;
+  readonly seed: number;
   readonly palette: TreeQrPalette;
 }
 
@@ -140,8 +180,7 @@ export function MagicTreeQr({
       const matrix = encodeQrMatrix(text);
       const seed = Math.floor(Math.random() * 100_000) + 1;
       const palette = pickRandomTreePalette();
-      const scene = buildTreeQrScene(matrix, seed);
-      return { scene, palette };
+      return { matrix, seed, palette };
     } catch {
       return undefined;
     }
@@ -333,43 +372,47 @@ export function MagicTreeQr({
       }, autoFlattenDelayMs);
     };
 
-    const mountWebGl2 = () => {
-      if (!canvasSupportsWebGl2(canvas)) {
-        mountRenderer(null);
-        return;
-      }
-      void import("./tree-qr-webgl.js")
-        .then(({ createWebGl2TreeQrRenderer }) => {
-          if (cancelled) return;
-          mountRenderer(createWebGl2TreeQrRenderer(canvas, prepared.scene, prepared.palette));
-        })
-        .catch(() => {
-          if (!cancelled) mountRenderer(null);
-        });
-    };
-
-    if (browserHasWebGpuApi()) {
-      void import("./tree-qr-webgpu.js")
-        .then(({ createWebGpuTreeQrRenderer }) =>
-          createWebGpuTreeQrRenderer(canvas, prepared.scene, prepared.palette),
-        )
-        .then((gpuRenderer) => {
-          if (cancelled) {
-            gpuRenderer?.dispose();
-            return;
-          }
-          if (gpuRenderer) {
-            mountRenderer(gpuRenderer);
-            return;
-          }
-          mountWebGl2();
-        })
-        .catch(() => {
-          if (!cancelled) mountWebGl2();
-        });
-    } else {
-      mountWebGl2();
+    const hasWebGpu = browserHasWebGpuApi();
+    const hasWebGl2 = !hasWebGpu && canvasSupportsWebGl2(canvas);
+    if (!hasWebGpu && !hasWebGl2) {
+      mountRenderer(null);
+      return () => {
+        cancelled = true;
+      };
     }
+
+    void loadTreeQrEngine()
+      .then(async (engine) => {
+        if (cancelled) return;
+        const scene = engine.buildTreeQrScene(prepared.matrix, prepared.seed);
+        if (hasWebGpu) {
+          try {
+            const gpuRenderer = await engine.createWebGpuTreeQrRenderer(
+              canvas,
+              scene,
+              prepared.palette,
+            );
+            if (cancelled) {
+              gpuRenderer?.dispose();
+              return;
+            }
+            if (gpuRenderer) {
+              mountRenderer(gpuRenderer);
+              return;
+            }
+          } catch {
+            if (cancelled) return;
+          }
+          if (!canvasSupportsWebGl2(canvas)) {
+            mountRenderer(null);
+            return;
+          }
+        }
+        mountRenderer(engine.createWebGl2TreeQrRenderer(canvas, scene, prepared.palette));
+      })
+      .catch(() => {
+        if (!cancelled) mountRenderer(null);
+      });
 
     return () => {
       cancelled = true;

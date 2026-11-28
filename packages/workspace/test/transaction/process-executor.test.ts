@@ -214,9 +214,9 @@ describe("workspace transaction process executor", () => {
     executors.pop()
   })
 
-  it("rejects protocol frames with extra fields", async () => {
+  it("accepts forward-compatible extra fields and rejects malformed required frame fields", async () => {
     const rootDir = await temporaryDirectory("wanex-native-transaction-protocol-")
-    const fixture = await fixtureScript(`
+    const extraFieldFixture = await fixtureScript(`
       process.stdout.write(JSON.stringify({
         protocol: 4,
         kind: "workspace_transaction_ready",
@@ -224,15 +224,31 @@ describe("workspace transaction process executor", () => {
       }) + "\\n")
       process.stdin.resume()
     `)
-
     const execution = await createWorkspaceTestExecution({
       rootDir,
       managedProcess: true
     })
+    const executor = await spawnWorkspaceTransaction({
+      rootDir,
+      serviceBin: process.execPath,
+      serviceArgsPrefix: [extraFieldFixture],
+      transactionId: "wtx_ts_forward_compat",
+      startupTimeoutMs: 1_000,
+      executionScope: execution.scope
+    })
+    await executor.terminate()
+
+    const malformedFixture = await fixtureScript(`
+      process.stdout.write(JSON.stringify({
+        protocol: 4,
+        kind: "workspace_transaction_unexpected"
+      }) + "\\n")
+      process.stdin.resume()
+    `)
     await expect(spawnWorkspaceTransaction({
       rootDir,
       serviceBin: process.execPath,
-      serviceArgsPrefix: [fixture],
+      serviceArgsPrefix: [malformedFixture],
       transactionId: "wtx_ts_invalid_protocol",
       startupTimeoutMs: 1_000,
       executionScope: execution.scope

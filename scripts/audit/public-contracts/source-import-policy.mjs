@@ -59,7 +59,6 @@ const packageScopedSourceImportAllowlist = new Map([
         new Set([
           "packages/eval-harness/src/assistant/capability-setup-continuation-scenario.ts",
           "packages/eval-harness/src/assistant/feedback-matrix-scenario.ts",
-          "packages/eval-harness/src/assistant/assistant-desktop-host-scenario.ts",
           "packages/eval-harness/src/assistant/assistant-host-scenario.ts",
           "packages/eval-harness/src/assistant/web-surface-scenario.ts"
         ])

@@ -29,7 +29,6 @@ function createFakeWindow(id: string) {
   let destroyed = false;
   let minimized = false;
   let alwaysOnTop = false;
-  let pointerInside = false;
   const closedListeners: (() => void)[] = [];
   const webContents = { id };
   const handle: DesktopCardPopoutWindowHandle = {
@@ -49,7 +48,6 @@ function createFakeWindow(id: string) {
     setAlwaysOnTop: vi.fn((flag: boolean) => {
       alwaysOnTop = flag;
     }),
-    isPointerInside: () => pointerInside,
     onClosed: (fn) => {
       closedListeners.push(fn);
     },
@@ -59,9 +57,6 @@ function createFakeWindow(id: string) {
     webContents,
     setMinimized: (value: boolean) => {
       minimized = value;
-    },
-    setPointerInside: (value: boolean) => {
-      pointerInside = value;
     },
     getAlwaysOnTop: () => alwaysOnTop,
   };
@@ -186,24 +181,6 @@ describe("Desktop detached card pop-out manager and IPC", () => {
         true,
       ),
     ).toMatchObject({ windowId: "win-1", alwaysOnTop: true });
-
-    fakeWin.setPointerInside(true);
-    expect(
-      await handlers.get(DESKTOP_CARDS_IPC.isPointerInside)!({ sender: mainWebContents }, "win-1"),
-    ).toBe(false);
-    expect(
-      await handlers.get(DESKTOP_CARDS_IPC.isPointerInside)!(
-        { sender: fakeWin.webContents },
-        "win-1",
-      ),
-    ).toBe(true);
-    fakeWin.setPointerInside(false);
-    expect(
-      await handlers.get(DESKTOP_CARDS_IPC.isPointerInside)!(
-        { sender: fakeWin.webContents },
-        "win-1",
-      ),
-    ).toBe(false);
 
     await handlers.get(DESKTOP_CARDS_IPC.close)!({ sender: fakeWin.webContents }, "win-1");
     expect(manager.listOpen()).toHaveLength(0);

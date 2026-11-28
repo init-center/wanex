@@ -1,35 +1,28 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
-import { afterEach, describe, expect, it, vi } from "vite-plus/test"
-import type { WorkspaceTaskProfile } from "@wanex/assistant-host"
+import { describe, expect, it, vi } from "vite-plus/test"
+import type { LocalConfigurationPort, WorkspaceTaskProfile } from "@wanex/assistant-host"
+import type { JsonValue } from "@wanex/protocol"
 import {
   createDesktopWorkspaceTaskProfilePolicy,
   formatWorkspaceTaskProfileTrustDetail,
   type WorkspaceTaskProfileTrustRequest
 } from "../src/workspace-task-profile-trust.js"
 
-const directories: string[] = []
-
-afterEach(async () => {
-  while (directories.length > 0) await rm(directories.pop()!, { recursive: true, force: true })
-})
+const TRUST_KEY = "desktop.workspace_task_profile_trust.v2"
 
 describe("Desktop Workspace task profile trust", () => {
-  it("persists one project identity trust across profile and root-ID changes", async () => {
-    const directory = await temporary()
-    const filePath = join(directory, "trust.json")
+  it("persists one project identity trust in SQLite configuration across profile and root-ID changes", async () => {
+    const { configuration, values } = createInMemoryConfiguration()
     const confirm = vi.fn()
       .mockResolvedValueOnce(false)
       .mockResolvedValue(true)
-    const policy = createDesktopWorkspaceTaskProfilePolicy({ filePath, confirm })
+    const policy = createDesktopWorkspaceTaskProfilePolicy({ configuration, confirm })
     const request = trustRequest(profile())
 
     await expect(policy.authorize(request)).resolves.toBe(false)
     await expect(policy.authorize(request)).resolves.toBe(true)
     await expect(policy.authorize(request)).resolves.toBe(true)
     expect(confirm).toHaveBeenCalledTimes(2)
-    expect(JSON.parse(await readFile(filePath, "utf8"))).toMatchObject({
+    expect(values.get(TRUST_KEY)?.value).toMatchObject({
       version: 2,
       entries: [{
         rootId: "root-project",
@@ -59,20 +52,32 @@ describe("Desktop Workspace task profile trust", () => {
     expect(confirm).toHaveBeenCalledTimes(4)
   })
 
-  it("fails closed for malformed trust files and limits executable aliases", async () => {
-    const directory = await temporary()
-    const filePath = join(directory, "trust.json")
-    await writeFile(filePath, JSON.stringify({
-      version: 2,
-      entries: [{ rootId: "root-project", rootPath: "/workspace/project", device: "10", inode: "20", approvedAt: "bad" }]
-    }))
+  it("fails closed for malformed config entries and recovers cleanly after a transient persistence failure", async () => {
+    const { configuration, setFailNextWrite } = createInMemoryConfiguration({
+      [TRUST_KEY]: {
+        version: 2,
+        entries: [{ rootId: "root-project", rootPath: "/workspace/project", device: "10", inode: "20", approvedAt: "bad" }]
+      }
+    })
     const confirm = vi.fn(async () => false)
-    const policy = createDesktopWorkspaceTaskProfilePolicy({ filePath, confirm })
+    const policy = createDesktopWorkspaceTaskProfilePolicy({ configuration, confirm })
 
     expect(policy.allowedPrograms.has("node")).toBe(true)
     expect(policy.allowedPrograms.has("sh")).toBe(false)
     await expect(policy.authorize(trustRequest(profile()))).resolves.toBe(false)
     expect(confirm).toHaveBeenCalledOnce()
+
+    // Verify a failed write does not poison subsequent trust approvals.
+    const approveConfirm = vi.fn(async () => true)
+    const retryPolicy = createDesktopWorkspaceTaskProfilePolicy({
+      configuration,
+      confirm: approveConfirm
+    })
+    setFailNextWrite(true)
+    await expect(retryPolicy.authorize(trustRequest(profile()))).rejects.toThrow("transient storage failure")
+    await expect(retryPolicy.authorize(trustRequest(profile()))).resolves.toBe(true)
+    await expect(retryPolicy.authorize(trustRequest(profile()))).resolves.toBe(true)
+    expect(approveConfirm).toHaveBeenCalledTimes(2)
   })
 
   it("formats bounded command and file review text without exposing obvious secrets", () => {
@@ -102,6 +107,69 @@ describe("Desktop Workspace task profile trust", () => {
   })
 })
 
+function createInMemoryConfiguration(initial: Readonly<Record<string, JsonValue>> = {}) {
+  const values = new Map<string, { value: JsonValue; revision: number }>()
+  for (const [key, value] of Object.entries(initial)) {
+    values.set(key, { value, revision: 1 })
+  }
+  let failNextWrite = false
+  const entryOf = (key: string) => {
+    const entry = values.get(key)
+    return entry === undefined
+      ? null
+      : { key, value: entry.value, revision: entry.revision, updatedAt: 0 }
+  }
+  const configuration: LocalConfigurationPort = {
+    async getConfig(key) {
+      return values.get(key)?.value ?? null
+    },
+    async getConfigEntry(key) {
+      return entryOf(key)
+    },
+    async listConfigEntries(request) {
+      return [...values.keys()]
+        .filter((key) => key.startsWith(request.prefix))
+        .sort()
+        .map((key) => entryOf(key)!)
+    },
+    async compareAndApplyConfigMutations(request) {
+      if (failNextWrite) {
+        failNextWrite = false
+        throw new Error("transient storage failure")
+      }
+      for (const cond of request.conditions) {
+        const current = entryOf(cond.key)
+        const actual = current?.revision ?? null
+        if (actual !== cond.expectedRevision) {
+          return {
+            kind: "conflict",
+            conflicts: [{
+              key: cond.key,
+              expectedRevision: cond.expectedRevision,
+              current
+            }]
+          }
+        }
+      }
+      const entries = []
+      for (const put of request.puts) {
+        const prev = values.get(put.key)?.revision ?? 0
+        values.set(put.key, { value: put.value, revision: prev + 1 })
+        entries.push(entryOf(put.key)!)
+      }
+      for (const del of request.deletes) values.delete(del)
+      return { kind: "applied", entries }
+    }
+  }
+  return {
+    configuration,
+    values,
+    setFailNextWrite(flag: boolean) {
+      failNextWrite = flag
+    }
+  }
+}
+
 function profile(overrides: Partial<WorkspaceTaskProfile> = {}): WorkspaceTaskProfile {
   return {
     version: 1,
@@ -119,10 +187,4 @@ function trustRequest(taskProfile: WorkspaceTaskProfile, digest = "a".repeat(64)
     device: "10",
     inode: "20"
   }
-}
-
-async function temporary(): Promise<string> {
-  const directory = await mkdtemp(join(tmpdir(), "wanex-task-profile-trust-"))
-  directories.push(directory)
-  return directory
 }

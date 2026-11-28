@@ -229,6 +229,7 @@ export async function auditDesktopStaging(root = stagingDir, options = {}) {
     "assets/diagram.js",
     "assets/terminal.css",
     "assets/terminal.js",
+    "assets/tree-qr.js",
     "main.cjs",
     "package.json",
     "preload.cjs",
@@ -293,6 +294,7 @@ export async function auditPackagedDesktop({
     "/assets/diagram.js",
     "/assets/terminal.css",
     "/assets/terminal.js",
+    "/assets/tree-qr.js",
     "/main.cjs",
     "/package.json",
     "/preload.cjs",
@@ -416,9 +418,16 @@ async function bundleDesktopRenderer(assetsDir) {
     outDir: rendererBuildDir, fileName: "diagram.js", format: "es",
   })
   const diagramScript = await browserLicenseNotices(diagramBuild.modules, workspaceRoot) + await readFile(diagramPath, "utf8")
+  const treeQrPath = join(rendererBuildDir, "tree-qr.js")
+  const treeQrBuild = await buildBrowser({
+    root: workspaceRoot, entry: join(workspaceRoot, "packages/assistant-ui/src/client/tree-qr-entry.ts"),
+    outDir: rendererBuildDir, fileName: "tree-qr.js", format: "es",
+  })
+  const treeQrScript = await browserLicenseNotices(treeQrBuild.modules, workspaceRoot) + await readFile(treeQrPath, "utf8")
   const { modules: _terminalModules, ...terminalFrame } = await buildTerminalFrame(workspaceRoot, join(rendererBuildDir, "terminal-frame"))
   await Promise.all([
     writeFile(join(assetsDir, "diagram.js"), diagramScript, "utf8"),
+    writeFile(join(assetsDir, "tree-qr.js"), treeQrScript, "utf8"),
     writeFile(join(assetsDir, "terminal.js"), terminalFrame.script, "utf8"),
     writeFile(join(assetsDir, "terminal.css"), terminalFrame.stylesheet, "utf8"),
   ])

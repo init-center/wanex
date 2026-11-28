@@ -105,17 +105,6 @@ export function createCardPopoutWindowFactory(options: {
       focus: () => popout.focus(),
       close: () => popout.close(),
       setAlwaysOnTop: (flag) => popout.setAlwaysOnTop(flag),
-      isPointerInside: () => {
-        if (popout.isDestroyed() || !popout.isVisible()) return false;
-        const point = screen.getCursorScreenPoint();
-        const bounds = popout.getBounds();
-        return (
-          point.x >= bounds.x &&
-          point.x < bounds.x + bounds.width &&
-          point.y >= bounds.y &&
-          point.y < bounds.y + bounds.height
-        );
-      },
       onClosed: (listener) => {
         popout.on("closed", listener);
       },

@@ -1,37 +1,33 @@
-use super::wire::{encode_response, project_wire};
-use crate::generated::storage_rpc::PlanStorageRpcCommand;
-use wanex_system_service::{
-    CreatePlanProposal, ExecuteApprovedPlan, ListPlanProposalOperations, ListPlanProposals,
-    RecordPlanProposalOperation, SystemService, SystemServiceError,
-};
+use super::wire::{encode_response, take_request, take_str};
+use serde_json::{Map, Value};
+use wanex_system_service::{SystemService, SystemServiceError};
 
 pub(super) fn handle_plan_request(
     service: &SystemService,
-    request: PlanStorageRpcCommand,
+    command: &str,
+    mut body: Map<String, Value>,
 ) -> Result<String, SystemServiceError> {
-    match request {
-        PlanStorageRpcCommand::CreatePlanProposalCommand(command) => {
-            let request: CreatePlanProposal = project_wire(command.request)?;
-            encode_response(service.create_plan_proposal(&request)?)
+    match command {
+        "create-plan-proposal" => {
+            encode_response(service.create_plan_proposal(&take_request(&mut body)?)?)
         }
-        PlanStorageRpcCommand::GetPlanProposalCommand(command) => {
-            encode_response(service.get_plan_proposal(&command.proposal_id)?)
+        "get-plan-proposal" => {
+            encode_response(service.get_plan_proposal(&take_str(&mut body, "proposal_id")?)?)
         }
-        PlanStorageRpcCommand::ListPlanProposalsCommand(command) => {
-            let request: ListPlanProposals = project_wire(command.request)?;
-            encode_response(service.list_plan_proposals(&request)?)
+        "list-plan-proposals" => {
+            encode_response(service.list_plan_proposals(&take_request(&mut body)?)?)
         }
-        PlanStorageRpcCommand::RecordPlanProposalOperationCommand(command) => {
-            let request: RecordPlanProposalOperation = project_wire(command.request)?;
-            encode_response(service.record_plan_proposal_operation(&request)?)
+        "record-plan-proposal-operation" => {
+            encode_response(service.record_plan_proposal_operation(&take_request(&mut body)?)?)
         }
-        PlanStorageRpcCommand::ExecuteApprovedPlanCommand(command) => {
-            let request: ExecuteApprovedPlan = project_wire(command.request)?;
-            encode_response(service.execute_approved_plan(&request)?)
+        "execute-approved-plan" => {
+            encode_response(service.execute_approved_plan(&take_request(&mut body)?)?)
         }
-        PlanStorageRpcCommand::ListPlanProposalOperationsCommand(command) => {
-            let request: ListPlanProposalOperations = project_wire(command.request)?;
-            encode_response(service.list_plan_proposal_operations(&request)?)
+        "list-plan-proposal-operations" => {
+            encode_response(service.list_plan_proposal_operations(&take_request(&mut body)?)?)
         }
+        other => Err(SystemServiceError::Invariant(format!(
+            "unhandled plan RPC command: {other}"
+        ))),
     }
 }

@@ -55,18 +55,30 @@ pub(super) struct StartFrame {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(super) struct ControlFrame {
     pub(super) protocol: u8,
     pub(super) run_id: String,
-    pub(super) command: String,
     pub(super) attempt_id: String,
     pub(super) child_id: String,
     pub(super) claim_token_sha256: String,
-    pub(super) reason: Option<String>,
-    pub(super) data_base64: Option<String>,
-    pub(super) columns: Option<u16>,
-    pub(super) rows: Option<u16>,
+    #[serde(flatten)]
+    pub(super) command: ControlCommand,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "command", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum ControlCommand {
+    Terminate { reason: TerminateReason },
+    Stdin { data_base64: String },
+    StdinClose {},
+    Resize { columns: u16, rows: u16 },
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum TerminateReason {
+    Cancelled,
+    TimedOut,
 }
 
 #[derive(Debug, Serialize)]
@@ -540,4 +552,59 @@ pub(super) fn write_json(output: &mut impl Write, value: &impl Serialize) -> Res
 
 pub(super) fn invalid_input(message: &str) -> SystemServiceError {
     SystemServiceError::InvalidInput(message.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn control_frame_tagged_enum_enforces_command_fields() {
+        let base = |extra: &str| {
+            format!(
+                r#"{{"protocol":1,"run_id":"r","attempt_id":"a","child_id":"c","claim_token_sha256":"{}","command":{extra}}}"#,
+                "a".repeat(64)
+            )
+        };
+        assert!(matches!(
+            serde_json::from_str::<ControlFrame>(&base(r#""terminate","reason":"cancelled""#))
+                .unwrap()
+                .command,
+            ControlCommand::Terminate {
+                reason: TerminateReason::Cancelled
+            }
+        ));
+        assert!(matches!(
+            serde_json::from_str::<ControlFrame>(&base(r#""stdin","data_base64":"YQ==""#))
+                .unwrap()
+                .command,
+            ControlCommand::Stdin { .. }
+        ));
+        assert!(matches!(
+            serde_json::from_str::<ControlFrame>(&base(r#""stdin_close""#))
+                .unwrap()
+                .command,
+            ControlCommand::StdinClose {}
+        ));
+        assert!(matches!(
+            serde_json::from_str::<ControlFrame>(&base(r#""resize","columns":80,"rows":24"#))
+                .unwrap()
+                .command,
+            ControlCommand::Resize {
+                columns: 80,
+                rows: 24
+            }
+        ));
+        for bad in [
+            r#""terminate","reason":"cancelled","columns":80"#,
+            r#""stdin","data_base64":"YQ==","reason":"cancelled""#,
+            r#""stdin_close","extra":true"#,
+            r#""resize","columns":80"#,
+        ] {
+            assert!(
+                serde_json::from_str::<ControlFrame>(&base(bad)).is_err(),
+                "expected invalid control frame to be rejected: {bad}"
+            );
+        }
+    }
 }

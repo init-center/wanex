@@ -81,8 +81,8 @@ describe("@wanex/eval-harness", () => {
 
   it("registers the complete built-in Wanex regression scenario inventory", () => {
     const scenarios = createWanexRegressionScenarios()
-    expect(scenarios).toHaveLength(64)
-    expect(new Set(scenarios.map((item) => item.id)).size).toBe(64)
+    expect(scenarios).toHaveLength(63)
+    expect(new Set(scenarios.map((item) => item.id)).size).toBe(63)
     expect(scenarios.map((item) => item.id)).toEqual([
       "assistant.smoke-matrix",
       "assistant.capability-readiness-contract",
@@ -107,7 +107,6 @@ describe("@wanex/eval-harness", () => {
       "assistant.app-host-endpoint-contract",
       "assistant.app-web-surface-contract",
       "assistant.app-feedback-matrix-contract",
-      "assistant.app-local-desktop-host-contract",
       "assistant.app-assistant-host-contract",
       "assistant.app-tui-surface-contract",
       "assistant.app-tui-line-session-contract",

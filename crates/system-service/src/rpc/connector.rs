@@ -1,56 +1,45 @@
-use super::wire::{encode_response, project_wire};
-use crate::generated::storage_rpc::ConnectorStorageRpcCommand;
-use wanex_system_service::{
-    FinishConnectorSession, HeartbeatConnectorSession, ListConnectorCredentials,
-    ListConnectorRegistrations, ListConnectorSessions, PutConnectorCredential,
-    PutConnectorRegistration, RevokeConnectorCredential, StartConnectorSession, SystemService,
-    SystemServiceError, UpdateConnectorRegistrationState,
-};
+use super::wire::{encode_response, take_request};
+use serde_json::{Map, Value};
+use wanex_system_service::{SystemService, SystemServiceError};
 
 pub(super) fn handle_connector_request(
     service: &SystemService,
-    request: ConnectorStorageRpcCommand,
+    command: &str,
+    mut body: Map<String, Value>,
 ) -> Result<String, SystemServiceError> {
-    match request {
-        ConnectorStorageRpcCommand::PutConnectorRegistrationCommand(command) => {
-            let request: PutConnectorRegistration = project_wire(command.request)?;
-            encode_response(service.put_connector_registration(&request)?)
+    match command {
+        "put-connector-registration" => {
+            encode_response(service.put_connector_registration(&take_request(&mut body)?)?)
         }
-        ConnectorStorageRpcCommand::ListConnectorRegistrationsCommand(command) => {
-            let request: ListConnectorRegistrations = project_wire(command.request)?;
-            encode_response(service.list_connector_registrations(&request)?)
+        "list-connector-registrations" => {
+            encode_response(service.list_connector_registrations(&take_request(&mut body)?)?)
         }
-        ConnectorStorageRpcCommand::UpdateConnectorRegistrationStateCommand(command) => {
-            let request: UpdateConnectorRegistrationState = project_wire(command.request)?;
-            encode_response(service.update_connector_registration_state(&request)?)
+        "update-connector-registration-state" => {
+            encode_response(service.update_connector_registration_state(&take_request(&mut body)?)?)
         }
-        ConnectorStorageRpcCommand::PutConnectorCredentialCommand(command) => {
-            let request: PutConnectorCredential = project_wire(command.request)?;
-            encode_response(service.put_connector_credential(&request)?)
+        "put-connector-credential" => {
+            encode_response(service.put_connector_credential(&take_request(&mut body)?)?)
         }
-        ConnectorStorageRpcCommand::ListConnectorCredentialsCommand(command) => {
-            let request: ListConnectorCredentials = project_wire(command.request)?;
-            encode_response(service.list_connector_credentials(&request)?)
+        "list-connector-credentials" => {
+            encode_response(service.list_connector_credentials(&take_request(&mut body)?)?)
         }
-        ConnectorStorageRpcCommand::RevokeConnectorCredentialCommand(command) => {
-            let request: RevokeConnectorCredential = project_wire(command.request)?;
-            encode_response(service.revoke_connector_credential(&request)?)
+        "revoke-connector-credential" => {
+            encode_response(service.revoke_connector_credential(&take_request(&mut body)?)?)
         }
-        ConnectorStorageRpcCommand::StartConnectorSessionCommand(command) => {
-            let request: StartConnectorSession = project_wire(command.request)?;
-            encode_response(service.start_connector_session(&request)?)
+        "start-connector-session" => {
+            encode_response(service.start_connector_session(&take_request(&mut body)?)?)
         }
-        ConnectorStorageRpcCommand::HeartbeatConnectorSessionCommand(command) => {
-            let request: HeartbeatConnectorSession = project_wire(command.request)?;
-            encode_response(service.heartbeat_connector_session(&request)?)
+        "heartbeat-connector-session" => {
+            encode_response(service.heartbeat_connector_session(&take_request(&mut body)?)?)
         }
-        ConnectorStorageRpcCommand::FinishConnectorSessionCommand(command) => {
-            let request: FinishConnectorSession = project_wire(command.request)?;
-            encode_response(service.finish_connector_session(&request)?)
+        "finish-connector-session" => {
+            encode_response(service.finish_connector_session(&take_request(&mut body)?)?)
         }
-        ConnectorStorageRpcCommand::ListConnectorSessionsCommand(command) => {
-            let request: ListConnectorSessions = project_wire(command.request)?;
-            encode_response(service.list_connector_sessions(&request)?)
+        "list-connector-sessions" => {
+            encode_response(service.list_connector_sessions(&take_request(&mut body)?)?)
         }
+        other => Err(SystemServiceError::Invariant(format!(
+            "unhandled connector RPC command: {other}"
+        ))),
     }
 }

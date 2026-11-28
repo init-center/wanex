@@ -17,128 +17,56 @@ use super::{
     workspace::handle_workspace_request,
     RpcOutput,
 };
-use crate::generated::storage_rpc::RuntimeStorageRpcCommand;
+use crate::generated::storage_rpc::StorageRpcDomain;
+use serde_json::{Map, Value};
 use std::{
     io::{self, BufRead, Read, Write},
     path::PathBuf,
 };
 use wanex_system_service::{SystemService, SystemServiceError};
 
+fn dispatch_domain(
+    service: &SystemService,
+    domain: StorageRpcDomain,
+    command: &str,
+    body: Map<String, Value>,
+) -> Result<String, SystemServiceError> {
+    match domain {
+        StorageRpcDomain::Describe => Ok(protocol_descriptor_json()),
+        StorageRpcDomain::Runtime => handle_runtime_request(service, command, body),
+        StorageRpcDomain::Sessions => handle_sessions_request(service, command, body),
+        StorageRpcDomain::Context => handle_context_request(service, command, body),
+        StorageRpcDomain::Scheduler => handle_scheduler_request(service, command, body),
+        StorageRpcDomain::Tools => handle_tools_request(service, command, body),
+        StorageRpcDomain::Workspace => handle_workspace_request(service, command, body),
+        StorageRpcDomain::Plan => handle_plan_request(service, command, body),
+        StorageRpcDomain::Objective => handle_objective_request(service, command, body),
+        StorageRpcDomain::Delegation => handle_delegation_request(service, command, body),
+        StorageRpcDomain::Team => handle_team_request(service, command, body),
+        StorageRpcDomain::Plugin => handle_plugin_request(service, command, body),
+        StorageRpcDomain::Connector => handle_connector_request(service, command, body),
+        StorageRpcDomain::Channel => handle_channel_request(service, command, body),
+        StorageRpcDomain::MediaGeneration => {
+            handle_media_generation_request(service, command, body)
+        }
+    }
+}
+
 pub fn run_once(store_dir: PathBuf) -> RpcOutput {
     match read_request().and_then(parse_request_envelope) {
-        Ok(ParsedRequest::Describe { request_id }) => {
-            success_response(request_id, protocol_descriptor_json())
-        }
-        Ok(ParsedRequest::Runtime {
+        Ok(ParsedRequest {
             request_id,
-            request,
+            domain: StorageRpcDomain::Describe,
+            ..
+        }) => success_response(request_id, protocol_descriptor_json()),
+        Ok(ParsedRequest {
+            request_id,
+            domain,
+            command,
+            body,
         }) => {
             let result = SystemService::open(store_dir)
-                .and_then(|service| handle_runtime_request(&service, request));
-            response_for_result(Some(request_id), result)
-        }
-        Ok(ParsedRequest::Sessions {
-            request_id,
-            request,
-        }) => {
-            let result = SystemService::open(store_dir)
-                .and_then(|service| handle_sessions_request(&service, request));
-            response_for_result(Some(request_id), result)
-        }
-        Ok(ParsedRequest::Context {
-            request_id,
-            request,
-        }) => {
-            let result = SystemService::open(store_dir)
-                .and_then(|service| handle_context_request(&service, request));
-            response_for_result(Some(request_id), result)
-        }
-        Ok(ParsedRequest::Scheduler {
-            request_id,
-            request,
-        }) => {
-            let result = SystemService::open(store_dir)
-                .and_then(|service| handle_scheduler_request(&service, request));
-            response_for_result(Some(request_id), result)
-        }
-        Ok(ParsedRequest::Tools {
-            request_id,
-            request,
-        }) => {
-            let result = SystemService::open(store_dir)
-                .and_then(|service| handle_tools_request(&service, request));
-            response_for_result(Some(request_id), result)
-        }
-        Ok(ParsedRequest::Workspace {
-            request_id,
-            request,
-        }) => {
-            let result = SystemService::open(store_dir)
-                .and_then(|service| handle_workspace_request(&service, request));
-            response_for_result(Some(request_id), result)
-        }
-        Ok(ParsedRequest::Plan {
-            request_id,
-            request,
-        }) => {
-            let result = SystemService::open(store_dir)
-                .and_then(|service| handle_plan_request(&service, request));
-            response_for_result(Some(request_id), result)
-        }
-        Ok(ParsedRequest::Objective {
-            request_id,
-            request,
-        }) => {
-            let result = SystemService::open(store_dir)
-                .and_then(|service| handle_objective_request(&service, request));
-            response_for_result(Some(request_id), result)
-        }
-        Ok(ParsedRequest::Delegation {
-            request_id,
-            request,
-        }) => {
-            let result = SystemService::open(store_dir)
-                .and_then(|service| handle_delegation_request(&service, request));
-            response_for_result(Some(request_id), result)
-        }
-        Ok(ParsedRequest::Team {
-            request_id,
-            request,
-        }) => {
-            let result = SystemService::open(store_dir)
-                .and_then(|service| handle_team_request(&service, request));
-            response_for_result(Some(request_id), result)
-        }
-        Ok(ParsedRequest::Plugin {
-            request_id,
-            request,
-        }) => {
-            let result = SystemService::open(store_dir)
-                .and_then(|service| handle_plugin_request(&service, request));
-            response_for_result(Some(request_id), result)
-        }
-        Ok(ParsedRequest::Connector {
-            request_id,
-            request,
-        }) => {
-            let result = SystemService::open(store_dir)
-                .and_then(|service| handle_connector_request(&service, request));
-            response_for_result(Some(request_id), result)
-        }
-        Ok(ParsedRequest::Channel {
-            request_id,
-            request,
-        }) => {
-            let result = SystemService::open(store_dir)
-                .and_then(|service| handle_channel_request(&service, request));
-            response_for_result(Some(request_id), result)
-        }
-        Ok(ParsedRequest::MediaGeneration {
-            request_id,
-            request,
-        }) => {
-            let result = SystemService::open(store_dir)
-                .and_then(|service| handle_media_generation_request(&service, request));
+                .and_then(|service| dispatch_domain(&service, domain, &command, body));
             response_for_result(Some(request_id), result)
         }
         Err(error) => protocol_error_response(error),
@@ -150,11 +78,10 @@ pub fn run_serve(store_dir: PathBuf) -> Result<(), SystemServiceError> {
     let stdin = io::stdin();
     let stdout = std::sync::Mutex::new(io::stdout());
     std::thread::scope(|scope| {
-        let (sender, receiver) =
-            std::sync::mpsc::sync_channel::<(String, RuntimeStorageRpcCommand)>(2);
+        let (sender, receiver) = std::sync::mpsc::sync_channel::<(String, Map<String, Value>)>(2);
         let worker = scope.spawn(|| {
-            run_image_worker(receiver, &stdout, |request| {
-                handle_runtime_request(&service, request)
+            run_image_worker(receiver, &stdout, |body| {
+                handle_runtime_request(&service, "prepare-image-resource", body)
             })
         });
         let result = (|| -> Result<(), SystemServiceError> {
@@ -164,18 +91,18 @@ pub fn run_serve(store_dir: PathBuf) -> Result<(), SystemServiceError> {
                     continue;
                 }
                 let response = match parse_request_envelope(line) {
-                    Ok(ParsedRequest::Describe { request_id }) => {
-                        success_response(request_id, protocol_descriptor_json())
-                    }
-                    Ok(ParsedRequest::Runtime {
+                    Ok(ParsedRequest {
                         request_id,
-                        request,
-                    }) if matches!(
-                        &request,
-                        RuntimeStorageRpcCommand::PrepareImageResourceCommand(_)
-                    ) =>
-                    {
-                        match sender.try_send((request_id, request)) {
+                        domain: StorageRpcDomain::Describe,
+                        ..
+                    }) => success_response(request_id, protocol_descriptor_json()),
+                    Ok(ParsedRequest {
+                        request_id,
+                        domain: StorageRpcDomain::Runtime,
+                        command,
+                        body,
+                    }) if command == "prepare-image-resource" => {
+                        match sender.try_send((request_id, body)) {
                             Ok(()) => continue,
                             Err(std::sync::mpsc::TrySendError::Full((request_id, _))) => {
                                 response_for_result(
@@ -192,103 +119,14 @@ pub fn run_serve(store_dir: PathBuf) -> Result<(), SystemServiceError> {
                             }
                         }
                     }
-                    Ok(ParsedRequest::Runtime {
+                    Ok(ParsedRequest {
                         request_id,
-                        request,
+                        domain,
+                        command,
+                        body,
                     }) => response_for_result(
                         Some(request_id),
-                        handle_runtime_request(&service, request),
-                    ),
-                    Ok(ParsedRequest::Sessions {
-                        request_id,
-                        request,
-                    }) => response_for_result(
-                        Some(request_id),
-                        handle_sessions_request(&service, request),
-                    ),
-                    Ok(ParsedRequest::Context {
-                        request_id,
-                        request,
-                    }) => response_for_result(
-                        Some(request_id),
-                        handle_context_request(&service, request),
-                    ),
-                    Ok(ParsedRequest::Scheduler {
-                        request_id,
-                        request,
-                    }) => response_for_result(
-                        Some(request_id),
-                        handle_scheduler_request(&service, request),
-                    ),
-                    Ok(ParsedRequest::Tools {
-                        request_id,
-                        request,
-                    }) => response_for_result(
-                        Some(request_id),
-                        handle_tools_request(&service, request),
-                    ),
-                    Ok(ParsedRequest::Workspace {
-                        request_id,
-                        request,
-                    }) => response_for_result(
-                        Some(request_id),
-                        handle_workspace_request(&service, request),
-                    ),
-                    Ok(ParsedRequest::Plan {
-                        request_id,
-                        request,
-                    }) => response_for_result(
-                        Some(request_id),
-                        handle_plan_request(&service, request),
-                    ),
-                    Ok(ParsedRequest::Objective {
-                        request_id,
-                        request,
-                    }) => response_for_result(
-                        Some(request_id),
-                        handle_objective_request(&service, request),
-                    ),
-                    Ok(ParsedRequest::Delegation {
-                        request_id,
-                        request,
-                    }) => response_for_result(
-                        Some(request_id),
-                        handle_delegation_request(&service, request),
-                    ),
-                    Ok(ParsedRequest::Team {
-                        request_id,
-                        request,
-                    }) => response_for_result(
-                        Some(request_id),
-                        handle_team_request(&service, request),
-                    ),
-                    Ok(ParsedRequest::Plugin {
-                        request_id,
-                        request,
-                    }) => response_for_result(
-                        Some(request_id),
-                        handle_plugin_request(&service, request),
-                    ),
-                    Ok(ParsedRequest::Connector {
-                        request_id,
-                        request,
-                    }) => response_for_result(
-                        Some(request_id),
-                        handle_connector_request(&service, request),
-                    ),
-                    Ok(ParsedRequest::Channel {
-                        request_id,
-                        request,
-                    }) => response_for_result(
-                        Some(request_id),
-                        handle_channel_request(&service, request),
-                    ),
-                    Ok(ParsedRequest::MediaGeneration {
-                        request_id,
-                        request,
-                    }) => response_for_result(
-                        Some(request_id),
-                        handle_media_generation_request(&service, request),
+                        dispatch_domain(&service, domain, &command, body),
                     ),
                     Err(error) => protocol_error_response(error),
                 };
@@ -305,12 +143,12 @@ pub fn run_serve(store_dir: PathBuf) -> Result<(), SystemServiceError> {
 }
 
 fn run_image_worker<W: Write>(
-    receiver: std::sync::mpsc::Receiver<(String, RuntimeStorageRpcCommand)>,
+    receiver: std::sync::mpsc::Receiver<(String, Map<String, Value>)>,
     stdout: &std::sync::Mutex<W>,
-    mut prepare: impl FnMut(RuntimeStorageRpcCommand) -> Result<String, SystemServiceError>,
+    mut prepare: impl FnMut(Map<String, Value>) -> Result<String, SystemServiceError>,
 ) -> Result<(), SystemServiceError> {
-    for (request_id, request) in receiver {
-        let response = response_for_result(Some(request_id), prepare(request));
+    for (request_id, body) in receiver {
+        let response = response_for_result(Some(request_id), prepare(body));
         write_response(stdout, response)?;
     }
     Ok(())
@@ -352,12 +190,7 @@ mod image_lane_tests {
         let (sender, receiver) = mpsc::sync_channel(2);
         let (started, wait_started) = mpsc::sync_channel(0);
         let (resume, wait_resume) = mpsc::sync_channel(0);
-        let request = || {
-            serde_json::from_value::<RuntimeStorageRpcCommand>(
-                serde_json::json!({ "command": "doctor" }),
-            )
-            .unwrap()
-        };
+        let request = || Map::new();
         std::thread::scope(|scope| {
             let output = &output;
             let worker = scope.spawn(move || {

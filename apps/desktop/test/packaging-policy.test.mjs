@@ -195,6 +195,10 @@ describe("Desktop packaging policy", () => {
       )),
     ].join("\n");
     expect(rendererBundleText).toContain("data-ui-product-renderer");
+    expect(rendererBundleText).not.toContain("GLSL_PROJECTION");
+    expect(rendererBundleText).not.toContain("@vertex");
+    const treeQrBundle = await readFile(join(stagingDir, "assets", "tree-qr.js"), "utf8");
+    expect(treeQrBundle).toContain("buildTreeQrScene");
     expect(main).not.toContain("data-ui-product-renderer");
     expect(main).not.toContain("WANEX_DESKTOP_PROOF_");
     expect(preload).toContain("wanexServer");

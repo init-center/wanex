@@ -699,4 +699,25 @@ describe("@wanex/protocol", () => {
     expect(() => canonicalJson(Number.NaN)).toThrow("finite")
     expect(() => canonicalJson(Number.POSITIVE_INFINITY)).toThrow("finite")
   })
+
+  it("enforces depth, cycle, and non-JSON guards on canonicalJson and isJsonValue", () => {
+    let deep: unknown = { leaf: true }
+    for (let i = 0; i < 140; i += 1) deep = { child: deep }
+    expect(
+      isAgentHostClientMessage({
+        protocolVersion: 1,
+        kind: "agent-host.message",
+        id: "msg_deep",
+        direction: "client_to_host",
+        method: "session.admit_input",
+        params: { deep }
+      })
+    ).toBe(false)
+    expect(() => canonicalJson(deep)).toThrow(/depth/i)
+
+    const cyclic: Record<string, unknown> = {}
+    cyclic.self = cyclic
+    expect(() => canonicalJson(cyclic)).toThrow(/cycles/i)
+    expect(() => canonicalJson(undefined)).toThrow(/does not support value of type undefined/i)
+  })
 })

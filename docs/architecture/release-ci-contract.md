@@ -94,8 +94,8 @@ round bounds, A2UI projection, remote storage control-plane isolation,
 runtime-host execution over remote HTTP storage, worker failure isolation,
 delegation through runtime-host, and delegation graph step advancement continue
 to work through an executable product path, not only through package-local
-tests. It also covers the direct Assistant Host lifecycle and desktop-host
-subpath so the first local upper Web product entry remains executable through
+tests. It also covers the direct Assistant Host lifecycle
+so the first local upper Web product entry remains executable through
 its public package contract.
 The remote Runtime Host path uses two independent host owners, eight combined
 workers, at least 32 distinct sessions, cross-host same-session serialization,

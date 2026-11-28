@@ -1,4 +1,5 @@
-import { assertOwnedMainFrame, type IpcSenderEvent } from "../ipc-guard.js";
+import type { IpcSenderEvent } from "../ipc-guard.js";
+import { createDesktopIpcRegistry } from "../ipc-registry.js";
 import { DESKTOP_SERVER_IPC } from "./bridge.js";
 import type { DesktopServerConnectionManager } from "./connection-manager.js";
 import type { DesktopServerProfileCatalog } from "./profile-catalog.js";
@@ -42,41 +43,52 @@ export interface InstallDesktopServerIpcOptions {
 export function installDesktopServerIpc(
   options: InstallDesktopServerIpcOptions,
 ): () => void {
-  options.ipcMain.handle(DESKTOP_SERVER_IPC.listProfiles, async (event) => {
-    assertOwnedMainFrame(options.getWindow(), event, SERVER_OWNER_ERROR);
-    try {
-      return await options.profiles.list();
-    } catch {
-      throw new Error("Server profiles are unavailable");
-    }
-  });
-  options.ipcMain.handle(DESKTOP_SERVER_IPC.saveProfile, async (event, value) => {
-    assertOwnedMainFrame(options.getWindow(), event, SERVER_OWNER_ERROR);
-    const input = requireSaveProfileInput(value);
-    let profile;
-    try {
-      profile = await options.profiles.save(input);
-    } catch {
-      throw new Error("Server profile could not be saved");
-    }
-    await options.connections.closeProfile(input.profileId).catch(() => {});
-    return profile;
-  });
-  options.ipcMain.handle(DESKTOP_SERVER_IPC.removeProfile, async (event, value) => {
-    assertOwnedMainFrame(options.getWindow(), event, SERVER_OWNER_ERROR);
-    const profileId = requireProfileId(value);
-    try {
-      await options.profiles.remove(profileId);
-    } catch {
-      throw new Error("Server profile could not be removed");
-    }
-    await options.connections.closeProfile(profileId).catch(() => {});
-  });
+  const registry = createDesktopIpcRegistry(options.ipcMain);
+  registry.handleOwned(
+    DESKTOP_SERVER_IPC.listProfiles,
+    options.getWindow,
+    SERVER_OWNER_ERROR,
+    async () => {
+      try {
+        return await options.profiles.list();
+      } catch {
+        throw new Error("Server profiles are unavailable");
+      }
+    },
+  );
+  registry.handleOwned(
+    DESKTOP_SERVER_IPC.saveProfile,
+    options.getWindow,
+    SERVER_OWNER_ERROR,
+    async (_event, _window, value) => {
+      const input = requireSaveProfileInput(value);
+      let profile;
+      try {
+        profile = await options.profiles.save(input);
+      } catch {
+        throw new Error("Server profile could not be saved");
+      }
+      await options.connections.closeProfile(input.profileId).catch(() => {});
+      return profile;
+    },
+  );
+  registry.handleOwned(
+    DESKTOP_SERVER_IPC.removeProfile,
+    options.getWindow,
+    SERVER_OWNER_ERROR,
+    async (_event, _window, value) => {
+      const profileId = requireProfileId(value);
+      try {
+        await options.profiles.remove(profileId);
+      } catch {
+        throw new Error("Server profile could not be removed");
+      }
+      await options.connections.closeProfile(profileId).catch(() => {});
+    },
+  );
 
   return () => {
-    options.ipcMain.removeHandler(DESKTOP_SERVER_IPC.listProfiles);
-    options.ipcMain.removeHandler(DESKTOP_SERVER_IPC.saveProfile);
-    options.ipcMain.removeHandler(DESKTOP_SERVER_IPC.removeProfile);
+    registry.dispose();
   };
 }
 

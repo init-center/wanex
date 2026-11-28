@@ -41,6 +41,9 @@ export const desktopRendererAssets: WebBrowserAssets = Object.freeze({
   get diagramScript() {
     return readOptionalText("/assets/diagram.js");
   },
+  get treeQrScript() {
+    return readOptionalText("/assets/tree-qr.js");
+  },
   readAsset: readBundledAsset,
   terminalFrame: Object.freeze({
     get script() {

@@ -2,6 +2,7 @@ import {
   isOwnedMainFrameWebContents,
   type IpcSenderEvent,
 } from "../ipc-guard.js";
+import { createDesktopIpcRegistry } from "../ipc-registry.js";
 import {
   DESKTOP_REGION_CAPTURE_IPC,
   type DesktopRegionCaptureFrame,
@@ -173,7 +174,9 @@ export function createDesktopRegionCaptureCoordinator(options: {
     return isOwnedMainFrameWebContents(matched.window.webContents, event) ? matched : undefined;
   }
 
-  options.ipcMain.handle(DESKTOP_REGION_CAPTURE_IPC.readFrame, async (event) => {
+  const registry = createDesktopIpcRegistry(options.ipcMain);
+
+  registry.handleCustom(DESKTOP_REGION_CAPTURE_IPC.readFrame, (event) => {
     const matched = findOverlayForSender(event);
     if (matched === undefined) {
       throw new Error("Unauthorized region capture IPC sender");
@@ -181,7 +184,7 @@ export function createDesktopRegionCaptureCoordinator(options: {
     return matched.frame;
   });
 
-  options.ipcMain.handle(DESKTOP_REGION_CAPTURE_IPC.complete, async (event, rawSelection) => {
+  registry.handleCustom(DESKTOP_REGION_CAPTURE_IPC.complete, (event, rawSelection) => {
     const matched = findOverlayForSender(event);
     if (matched === undefined) {
       throw new Error("Unauthorized region capture IPC sender");
@@ -295,8 +298,7 @@ export function createDesktopRegionCaptureCoordinator(options: {
       if (disposed) return;
       disposed = true;
       settleActive(null);
-      options.ipcMain.removeHandler(DESKTOP_REGION_CAPTURE_IPC.readFrame);
-      options.ipcMain.removeHandler(DESKTOP_REGION_CAPTURE_IPC.complete);
+      registry.dispose();
     },
   };
 }

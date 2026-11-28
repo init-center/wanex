@@ -34,6 +34,8 @@ export function globalProviderFetch(
   return fetchImpl(input, init)
 }
 
+const MAX_HTTP_ERROR_BODY_BYTES = 8_192
+
 export async function httpProviderError(options: {
   readonly response: ProviderFetchResponse
   readonly providerId: string
@@ -42,6 +44,7 @@ export async function httpProviderError(options: {
   const status = options.response.status
   const retryAfter = options.response.headers?.get("retry-after")
   const retryAfterMs = parseRetryAfter(retryAfter)
+  const bodyText = await readBoundedErrorBody(options.response)
   return {
     type: "error",
     error: {
@@ -59,7 +62,7 @@ export async function httpProviderError(options: {
                   : status >= 500
                     ? "server"
                     : "invalid_request",
-      message: `provider request failed: ${status} ${options.response.statusText} ${await options.response.text()}`.trim(),
+      message: `provider request failed: ${status} ${options.response.statusText} ${bodyText}`.trim(),
       retryable: status === 408 || status === 409 || status === 429 || status >= 500,
       providerId: options.providerId,
       modelId: options.modelId,
@@ -70,7 +73,50 @@ export async function httpProviderError(options: {
   }
 }
 
-function parseRetryAfter(value: string | null | undefined): number | undefined {
+async function readBoundedErrorBody(
+  response: ProviderFetchResponse
+): Promise<string> {
+  if (response.body === null) {
+    const text = await response.text()
+    return text.length > MAX_HTTP_ERROR_BODY_BYTES
+      ? `${text.slice(0, MAX_HTTP_ERROR_BODY_BYTES)}…`
+      : text
+  }
+  const chunks: Uint8Array[] = []
+  let total = 0
+  let truncated = false
+  const encoder = new TextEncoder()
+  const iterator = response.body[Symbol.asyncIterator]()
+  try {
+    while (true) {
+      const { value, done } = await iterator.next()
+      if (done) break
+      const bytes = typeof value === "string" ? encoder.encode(value) : value
+      const remaining = MAX_HTTP_ERROR_BODY_BYTES - total
+      if (bytes.byteLength >= remaining) {
+        if (remaining > 0) chunks.push(bytes.subarray(0, remaining))
+        total = MAX_HTTP_ERROR_BODY_BYTES
+        truncated = bytes.byteLength > remaining
+        await iterator.return?.()
+        break
+      }
+      chunks.push(bytes)
+      total += bytes.byteLength
+    }
+  } catch {
+    await iterator.return?.().catch(() => {})
+  }
+  const combined = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    combined.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  const text = new TextDecoder().decode(combined)
+  return truncated ? `${text}…` : text
+}
+
+export function parseRetryAfter(value: string | null | undefined): number | undefined {
   if (value === null || value === undefined || value.length === 0) {
     return undefined
   }

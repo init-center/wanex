@@ -9168,6 +9168,7 @@ export interface StorageTransport {
 export class StorageTransportError extends Error {
     constructor(message: string, options: {
         readonly code: string;
+        readonly cause?: unknown;
     });
     // (undocumented)
     readonly code: string;

@@ -469,7 +469,8 @@ describe("Phase 2069-R: web-host audio transcription GET/PUT/POST routes", () =>
       expect(missing.status).toBe(412)
       await expect(missing.json()).resolves.toMatchObject({
         ok: false,
-        code: "no_transcription_provider",
+        kind: "web.audio-transcription-error",
+        error: { code: "no_transcription_provider", message: "No provider" },
       })
     } finally {
       handler.closeActiveStreams()

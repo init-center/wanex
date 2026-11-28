@@ -321,7 +321,23 @@ describe("Phase 2084: web-host & mobile least-privilege audio speech routes", ()
         body: JSON.stringify({ text: "Hello" }),
       })
       expect(missing.status).toBe(412)
-      await expect(missing.json()).resolves.toMatchObject({ ok: false, code: "no_speech_provider" })
+      await expect(missing.json()).resolves.toMatchObject({
+        ok: false,
+        kind: "web.audio-speech-error",
+        error: { code: "no_speech_provider", message: "Not configured" },
+      })
+
+      const oversized = await fetch(`${baseUrl}${routePath}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-wanex-host-session": token },
+        body: JSON.stringify({ text: "x".repeat(200_000) }),
+      })
+      expect(oversized.status).toBe(413)
+      await expect(oversized.json()).resolves.toMatchObject({
+        ok: false,
+        kind: "web.audio-speech-error",
+        error: { code: "request_body_too_large" },
+      })
     } finally {
       handler.closeActiveStreams()
       await new Promise<void>((resolve) => server.close(() => resolve()))

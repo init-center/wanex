@@ -71,8 +71,16 @@ export function assertExecutionEnvironmentBindingEqual(
   label = "execution environment binding"
 ): void {
   assertExecutionEnvironmentBindingValid(actual)
+  if (actual === expected) return
   assertExecutionEnvironmentBindingValid(expected)
-  if (canonicalJson(actual) !== canonicalJson(expected)) {
+  if (
+    actual.revision !== expected.revision ||
+    actual.environmentId !== expected.environmentId ||
+    actual.providerId !== expected.providerId ||
+    actual.providerRevision !== expected.providerRevision ||
+    actual.capabilityDigest !== expected.capabilityDigest ||
+    actual.policyDigest !== expected.policyDigest
+  ) {
     throw new Error(`${label} changed after admission`)
   }
 }

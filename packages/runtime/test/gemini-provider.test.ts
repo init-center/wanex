@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test"
-import { GeminiAdapter, consumeProviderStream, consumeTextProviderStream, providerFromModelEndpoint } from "../src/provider/index.js"
+import { GeminiAdapter, ProviderStreamError, consumeProviderStream, consumeTextProviderStream, providerFromModelEndpoint } from "../src/provider/index.js"
+import { httpProviderError } from "../src/provider/http.js"
 import type { JsonValue } from "@wanex/protocol"
 import type { ProviderFetch, ProviderObservedEvent } from "../src/provider/index.js"
 import { testConversationModel, testModelEndpoint } from "./model-endpoint-fixture.js"
@@ -120,5 +121,103 @@ describe("Gemini native conversation output", () => {
     expect(error).toMatchObject({ detail: { outputObserved: false, category: "invalid_request" } })
     expect(JSON.stringify(error as JsonValue)).not.toContain("private")
     expect(text).not.toHaveBeenCalled()
+  })
+
+  it("handles pre-aborted signals, 404/409/retry-after status mapping, and stream error causes", async () => {
+    const abortController = new AbortController()
+    abortController.abort()
+    const fetchSpy = vi.fn<ProviderFetch>()
+    const abortedProvider = new GeminiAdapter({
+      providerId: "google",
+      model,
+      apiKey: "key",
+      baseUrl: "https://fixture.invalid",
+      fetch: fetchSpy
+    })
+    await expect(
+      consumeProviderStream({
+        provider: abortedProvider,
+        request: { messages: [], signal: abortController.signal }
+      })
+    ).rejects.toMatchObject({ detail: { category: "aborted", retryable: false } })
+    expect(fetchSpy).not.toHaveBeenCalled()
+
+    const conflictProvider = new GeminiAdapter({
+      providerId: "google",
+      model,
+      apiKey: "key",
+      baseUrl: "https://fixture.invalid",
+      fetch: async () => ({
+        ok: false,
+        status: 409,
+        statusText: "Conflict",
+        headers: { get: (name) => (name === "retry-after" ? "3" : null) },
+        text: async () => "private",
+        body: null
+      })
+    })
+    await expect(
+      consumeProviderStream({ provider: conflictProvider, request })
+    ).rejects.toMatchObject({
+      detail: { category: "conflict", retryable: true, statusCode: 409, retryAfterMs: 3000 }
+    })
+
+    const notFoundProvider = new GeminiAdapter({
+      providerId: "google",
+      model,
+      apiKey: "key",
+      baseUrl: "https://fixture.invalid",
+      fetch: async () => ({
+        ok: false,
+        status: 404,
+        statusText: "Not Found",
+        text: async () => "private",
+        body: null
+      })
+    })
+    await expect(
+      consumeProviderStream({ provider: notFoundProvider, request })
+    ).rejects.toMatchObject({
+      detail: { category: "not_found", retryable: false, statusCode: 404 }
+    })
+
+    const { provider } = adapter([wire([{ fileData: { fileUri: "https://private.invalid/x" } }])])
+    const err = await consumeProviderStream({ provider, request }).catch((error: unknown) => error)
+    expect(err).toBeInstanceOf(ProviderStreamError)
+    expect((err as Error).cause).toBeInstanceOf(Error)
+  })
+
+  it("bounds httpProviderError body reads to 8 KiB and cancels excess response streams", async () => {
+    let pulled = 0
+    let returned = false
+    const event = await httpProviderError({
+      providerId: "openai",
+      modelId: "gpt-test",
+      response: {
+        ok: false,
+        status: 500,
+        statusText: "Internal Server Error",
+        text: async () => {
+          throw new Error("should read bounded body stream instead of unbounded text()")
+        },
+        body: {
+          [Symbol.asyncIterator]() {
+            return {
+              async next() {
+                pulled += 1
+                return { value: new Uint8Array(4096).fill(0x61), done: false }
+              },
+              async return() {
+                returned = true
+                return { value: undefined, done: true }
+              }
+            }
+          }
+        }
+      }
+    })
+    expect(returned).toBe(true)
+    expect(pulled).toBe(2)
+    expect(event.error.message.length).toBeLessThan(8_300)
   })
 })

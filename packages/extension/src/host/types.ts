@@ -5,7 +5,7 @@ import type {
   AppExtensionResolvedSnapshot,
   AppExtensionSource,
   AppExtensionTrustLevel
-} from "@wanex/extension"
+} from "../index.js"
 
 export type ExtensionHostSourceStatus =
   | "loaded"

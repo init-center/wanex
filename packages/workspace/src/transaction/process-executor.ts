@@ -90,7 +90,7 @@ class WorkspaceTransactionProcess implements WorkspaceTransactionExecutor {
     this.process = await this.processPromise
     void this.pump(this.process).catch(() => {})
     const frame = await this.readFrame(Date.now() + this.startupTimeoutMs)
-    assertExactFrame(frame, {
+    assertFrameFields(frame, {
       protocol: PROTOCOL,
       kind: "workspace_transaction_ready"
     })
@@ -128,8 +128,7 @@ class WorkspaceTransactionProcess implements WorkspaceTransactionExecutor {
         frame.protocol !== PROTOCOL ||
         frame.kind !== "workspace_transaction_inspection" ||
         frame.transaction_id !== this.transactionId ||
-        !Array.isArray(frame.observations) ||
-        Object.keys(frame).length !== 4
+        !Array.isArray(frame.observations)
       ) {
         throw this.failure(
           "invalid_protocol",
@@ -169,7 +168,7 @@ class WorkspaceTransactionProcess implements WorkspaceTransactionExecutor {
         transaction_id: this.transactionId,
         files: toWireFiles(files)
       })
-      assertExactFrame(await this.readFrame(), {
+      assertFrameFields(await this.readFrame(), {
         protocol: PROTOCOL,
         kind: "workspace_transaction_cleaned",
         transaction_id: this.transactionId
@@ -243,8 +242,7 @@ class WorkspaceTransactionProcess implements WorkspaceTransactionExecutor {
         if (
           frame.protocol === PROTOCOL &&
           frame.kind === doneKind &&
-          frame.transaction_id === this.transactionId &&
-          Object.keys(frame).length === 3
+          frame.transaction_id === this.transactionId
         ) {
           if (acknowledgmentFailure !== undefined) throw acknowledgmentFailure
           return
@@ -444,8 +442,7 @@ function parseProgress(
     frame.transaction_id !== transactionId ||
     !Number.isSafeInteger(frame.ordinal) ||
     (frame.ordinal as number) < 0 ||
-    frame.state !== expectedState ||
-    Object.keys(frame).length !== 5
+    frame.state !== expectedState
   ) {
     throw new WorkspaceTransactionHelperError(
       "invalid_protocol",
@@ -471,8 +468,7 @@ function parseObservation(
     (observation.ordinal as number) < 0 ||
     !["before", "after", "other"].includes(String(observation.current)) ||
     !(observation.sha256 === null || typeof observation.sha256 === "string") ||
-    !validAttributes(observation.attributes) ||
-    Object.keys(observation).length !== 4
+    !validAttributes(observation.attributes)
   ) {
     throw new WorkspaceTransactionHelperError(
       "invalid_protocol",
@@ -486,15 +482,11 @@ function parseObservation(
   }
 }
 
-function assertExactFrame(
+function assertFrameFields(
   actual: Record<string, unknown>,
   expected: Record<string, unknown>
 ): void {
-  const keys = Object.keys(expected)
-  if (
-    Object.keys(actual).length !== keys.length ||
-    keys.some((key) => actual[key] !== expected[key])
-  ) {
+  if (Object.entries(expected).some(([key, value]) => actual[key] !== value)) {
     throw new WorkspaceTransactionHelperError(
       "invalid_protocol",
       "workspace transaction helper returned an unexpected frame"
@@ -507,10 +499,6 @@ function positiveTimeout(value: number, name: string): number {
     throw new Error(`workspace transaction ${name} must be a positive integer`)
   }
   return value
-}
-
-function resolvePath(path: string): string {
-  return path
 }
 
 function appendBoundedBuffer(
@@ -543,13 +531,13 @@ export async function inspectWorkspaceFiles(options: WorkspaceTransactionOptions
   }
   if (result.exitCode !== 0 || result.termination !== "exited" || result.cleanup === "failed" || result.stdout.truncated) throw new WorkspaceTransactionHelperError("helper_exited", `workspace attribute inspection failed: ${result.stderr.text}`)
   const frame = JSON.parse(result.stdout.text) as Record<string, unknown>
-  if (frame.protocol !== PROTOCOL || frame.kind !== "workspace_transaction_inspection" || frame.transaction_id !== options.transactionId || !Array.isArray(frame.observations) || Object.keys(frame).length !== 4) throw new WorkspaceTransactionHelperError("invalid_protocol", "invalid attribute inspection response")
+  if (frame.protocol !== PROTOCOL || frame.kind !== "workspace_transaction_inspection" || frame.transaction_id !== options.transactionId || !Array.isArray(frame.observations)) throw new WorkspaceTransactionHelperError("invalid_protocol", "invalid attribute inspection response")
   return frame.observations.map(parseObservation)
 }
 
 function nativeFailure(frame: Record<string, unknown>, transactionId: string): WorkspaceTransactionHelperError | undefined {
   if (frame === null || typeof frame !== "object" || frame.kind !== "workspace_transaction_failed") return undefined
-  if (frame.protocol !== PROTOCOL || frame.transaction_id !== transactionId || Object.keys(frame).length !== 7 ||
+  if (frame.protocol !== PROTOCOL || frame.transaction_id !== transactionId ||
       !["prepare", "commit", "inspect", "cleanup"].includes(String(frame.phase)) ||
       !["access_denied", "unsupported_attributes", "content_conflict", "invalid_plan", "io_failed"].includes(String(frame.code)) ||
       !(frame.os_error === null || Number.isSafeInteger(frame.os_error)) || typeof frame.diagnostic !== "string" || frame.diagnostic.length > 8192) {

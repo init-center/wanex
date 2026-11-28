@@ -38,21 +38,22 @@ export function jsonMetadata(
   return entries.length === 0 ? undefined : Object.fromEntries(entries)
 }
 
-function isJsonValue(value: unknown): value is JsonValue {
-  if (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean"
-  ) {
+const MAX_JSON_VALUE_DEPTH = 64
+
+function isJsonValue(value: unknown, depth = 0): value is JsonValue {
+  if (depth > MAX_JSON_VALUE_DEPTH) return false
+  if (value === null || typeof value === "string" || typeof value === "boolean") {
     return true
   }
+  if (typeof value === "number") {
+    return Number.isFinite(value)
+  }
   if (Array.isArray(value)) {
-    return value.every(isJsonValue)
+    return value.every((item) => isJsonValue(item, depth + 1))
   }
   return (
     typeof value === "object" &&
     value !== null &&
-    Object.values(value).every(isJsonValue)
+    Object.values(value).every((item) => isJsonValue(item, depth + 1))
   )
 }

@@ -24,6 +24,7 @@ const DEFAULT_SHUTDOWN_GRACE_MS = 1_000
 const DEFAULT_CLEANUP_TIMEOUT_MS = 2_000
 const DEFAULT_TERMINATION_GRACE_MS = 250
 const MAX_STDERR_TAIL_CHARS = 8_192
+const MAX_STDOUT_FRAME_CHARS = 64 * 1024 * 1024
 
 export class PersistentSystemServiceStorageWireTransport
   implements StorageWireTransport {
@@ -174,15 +175,11 @@ export class PersistentSystemServiceStorageWireTransport
   }
 
   private async spawnChild(): Promise<ChildProcessWithoutNullStreams> {
-    try {
-      assertExecutable(
-        this.serviceBin,
-        "local_persistent_spawn",
-        "system-service persistent process is not executable"
-      )
-    } catch (error) {
-      throw error
-    }
+    assertExecutable(
+      this.serviceBin,
+      "local_persistent_spawn",
+      "system-service persistent process is not executable"
+    )
     let child: ChildProcessWithoutNullStreams
     try {
       child = spawn(this.serviceBin, [
@@ -236,6 +233,13 @@ export class PersistentSystemServiceStorageWireTransport
       if (this.child !== child) return
       this.stdoutBuffer += chunk
       this.drainStdoutBuffer()
+      if (this.child === child && this.stdoutBuffer.length > MAX_STDOUT_FRAME_CHARS) {
+        this.stdoutBuffer = ""
+        this.failCurrentChild(new StorageTransportError(
+          `system-service persistent response exceeded ${MAX_STDOUT_FRAME_CHARS} characters without a frame delimiter`,
+          { code: "local_persistent_frame_too_large" }
+        ))
+      }
     })
     child.stderr.setEncoding("utf8")
     child.stderr.on("data", (chunk: string) => {

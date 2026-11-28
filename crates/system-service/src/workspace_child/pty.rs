@@ -1,8 +1,8 @@
 use super::ownership::ChildOwnership;
 use super::protocol::{
     control_matches, invalid_input, read_control, spawn_output_reader, write_json, write_output,
-    ControlResult, Event, InteractiveTerminalFrame, OutputState, ReadyFrame, StartFrame,
-    TerminationRequest, MAX_STDIN_BYTES, PROTOCOL,
+    ControlCommand, ControlResult, Event, InteractiveTerminalFrame, OutputState, ReadyFrame,
+    StartFrame, TerminateReason, TerminationRequest, MAX_STDIN_BYTES, PROTOCOL,
 };
 use super::runner::{SupervisedChild, TerminationTracker};
 use crate::Result;
@@ -626,50 +626,39 @@ fn run_terminal_child_loop(
                     tracker.mark_ambiguous("control_identity_mismatch");
                     continue;
                 }
-                if frame.command == "terminate"
-                    && matches!(frame.reason.as_deref(), Some("cancelled" | "timed_out"))
-                    && frame.data_base64.is_none()
-                    && frame.columns.is_none()
-                    && frame.rows.is_none()
-                {
-                    if tracker.termination.is_none() {
-                        tracker.termination = Some(match frame.reason.as_deref() {
-                            Some("timed_out") => TerminationRequest::TimedOut,
-                            _ => TerminationRequest::Cancelled,
-                        });
-                    }
-                } else if frame.command == "stdin"
-                    && frame.reason.is_none()
-                    && frame.data_base64.is_some()
-                    && frame.columns.is_none()
-                    && frame.rows.is_none()
-                {
-                    let decoded = frame.data_base64.as_deref().and_then(|value| {
-                        base64::engine::general_purpose::STANDARD.decode(value).ok()
-                    });
-                    if let Some(bytes) = decoded.filter(|bytes| bytes.len() <= MAX_STDIN_BYTES) {
-                        if master.write_input(&bytes).is_ok() {
-                            continue;
+                match frame.command {
+                    ControlCommand::Terminate { reason } => {
+                        if tracker.termination.is_none() {
+                            tracker.termination = Some(match reason {
+                                TerminateReason::TimedOut => TerminationRequest::TimedOut,
+                                TerminateReason::Cancelled => TerminationRequest::Cancelled,
+                            });
                         }
                     }
-                    tracker.mark_ambiguous("terminal_write_failed");
-                } else if frame.command == "resize"
-                    && frame.reason.is_none()
-                    && frame.data_base64.is_none()
-                    && frame.columns.is_some()
-                    && frame.rows.is_some()
-                {
-                    let columns = frame.columns.unwrap_or_default();
-                    let rows = frame.rows.unwrap_or_default();
-                    if (1..=1_000).contains(&columns)
-                        && (1..=1_000).contains(&rows)
-                        && master.resize(columns, rows).is_ok()
-                    {
-                        continue;
+                    ControlCommand::Stdin { data_base64 } => {
+                        let decoded = base64::engine::general_purpose::STANDARD
+                            .decode(&data_base64)
+                            .ok();
+                        if let Some(bytes) = decoded.filter(|bytes| bytes.len() <= MAX_STDIN_BYTES)
+                        {
+                            if master.write_input(&bytes).is_ok() {
+                                continue;
+                            }
+                        }
+                        tracker.mark_ambiguous("terminal_write_failed");
                     }
-                    tracker.mark_ambiguous("terminal_resize_failed");
-                } else {
-                    tracker.mark_ambiguous("control_command_invalid");
+                    ControlCommand::Resize { columns, rows } => {
+                        if (1..=1_000).contains(&columns)
+                            && (1..=1_000).contains(&rows)
+                            && master.resize(columns, rows).is_ok()
+                        {
+                            continue;
+                        }
+                        tracker.mark_ambiguous("terminal_resize_failed");
+                    }
+                    ControlCommand::StdinClose {} => {
+                        tracker.mark_ambiguous("control_command_invalid");
+                    }
                 }
             }
             Ok(Event::Control(ControlResult::Eof)) => {

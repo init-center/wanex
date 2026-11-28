@@ -5,7 +5,7 @@ export function browserConfig({ root, entry, outDir, fileName = "app.js", format
   plugins = [], define = {}, banner, write = true, cssModules }) {
   const split = codeSplitting && format === "es"
   return {
-    configFile: false, root, publicDir: false, plugins, define: { "process.env.NODE_ENV": JSON.stringify("production"), ...define },
+    configFile: false, root, publicDir: false, plugins, define: { "process.env.NODE_ENV": JSON.stringify("production"), __WANEX_BROWSER_BUNDLE__: "true", ...define },
     css: { modules: cssModules },
     oxc: { jsx: { development: false } },
     logLevel: "warn",

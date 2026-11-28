@@ -1,6 +1,7 @@
 import { accessSync, constants } from "node:fs"
-import { realpath } from "node:fs/promises"
-import { isAbsolute, resolve } from "node:path"
+import { mkdtemp, realpath, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { isAbsolute, join, resolve } from "node:path"
 import type {
   ExecutionCapabilitySnapshot,
   ExecutionEnvironmentBinding,
@@ -43,6 +44,7 @@ export interface MacosSeatbeltExecutionEnvironmentOptions {
   readonly maxStdinBytes?: number
   readonly terminationGraceMs?: number
   readonly cleanupTimeoutMs?: number
+  readonly platform?: NodeJS.Platform
 }
 
 export class MacosSeatbeltExecutionEnvironment implements ExecutionEnvironment {
@@ -57,7 +59,7 @@ export class MacosSeatbeltExecutionEnvironment implements ExecutionEnvironment {
 
   constructor(options: MacosSeatbeltExecutionEnvironmentOptions) {
     requireOpaqueId(options.environmentId, "environmentId")
-    if (process.platform !== "darwin") {
+    if ((options.platform ?? process.platform) !== "darwin") {
       throw new UnsupportedExecutionCapabilityError("macos.seatbelt")
     }
     if (options.childSupervisor.startManaged === undefined) {
@@ -142,8 +144,18 @@ export class MacosSeatbeltExecutionEnvironment implements ExecutionEnvironment {
     policy: ExecutionPolicySnapshot,
     binding: ExecutionEnvironmentBinding,
   ): Promise<ExecutionScope> {
+    let ownedTempDir: string | undefined
     try {
       const roots = await canonicalRoots(request.fileSystemRoots)
+      const needsWritableTemp = policy.filesystem.roots.some((root) =>
+        root.effects.some(
+          (effect) => effect === "write" || effect === "create" || effect === "remove",
+        ),
+      )
+      if (needsWritableTemp) {
+        const createdTemp = await mkdtemp(join(tmpdir(), "wanex-seatbelt-tmp-"))
+        ownedTempDir = await realpath(createdTemp)
+      }
       const delegate = this.#options.nativeEnvironmentFactory({
         environmentId: `${request.scopeId}.native`,
         providerRevision: "1",
@@ -153,6 +165,7 @@ export class MacosSeatbeltExecutionEnvironment implements ExecutionEnvironment {
             delegate: this.#options.childSupervisor,
             policy,
             roots,
+            ...(ownedTempDir === undefined ? {} : { tempDir: ownedTempDir }),
           }),
         },
         ...(this.#options.launchEnvironmentOverrides === undefined
@@ -171,6 +184,7 @@ export class MacosSeatbeltExecutionEnvironment implements ExecutionEnvironment {
         binding,
         delegate,
         scope,
+        ownedTempDir,
         onClose: () => {
           this.#scopes.delete(wrapped)
           this.#scopeIds.delete(request.scopeId)
@@ -184,6 +198,9 @@ export class MacosSeatbeltExecutionEnvironment implements ExecutionEnvironment {
       return wrapped
     } catch (error) {
       this.#scopeIds.delete(request.scopeId)
+      if (ownedTempDir !== undefined) {
+        await rm(ownedTempDir, { recursive: true, force: true }).catch(() => {})
+      }
       throw error
     }
   }
@@ -204,6 +221,7 @@ class MacosSeatbeltExecutionScope implements ExecutionScope {
   readonly terminal?: NonNullable<ExecutionScope["terminal"]>
   readonly #delegate: ExecutionEnvironment
   readonly #scope: ExecutionScope
+  readonly #ownedTempDir: string | undefined
   readonly #onClose: () => void
   #closePromise: Promise<void> | undefined
 
@@ -211,6 +229,7 @@ class MacosSeatbeltExecutionScope implements ExecutionScope {
     readonly binding: ExecutionEnvironmentBinding
     readonly delegate: ExecutionEnvironment
     readonly scope: ExecutionScope
+    readonly ownedTempDir: string | undefined
     readonly onClose: () => void
   }) {
     this.binding = options.binding
@@ -221,6 +240,7 @@ class MacosSeatbeltExecutionScope implements ExecutionScope {
     }
     this.#delegate = options.delegate
     this.#scope = options.scope
+    this.#ownedTempDir = options.ownedTempDir
     this.#onClose = options.onClose
   }
 
@@ -231,6 +251,9 @@ class MacosSeatbeltExecutionScope implements ExecutionScope {
         await this.#scope.close()
         await this.#delegate.close()
       } finally {
+        if (this.#ownedTempDir !== undefined) {
+          await rm(this.#ownedTempDir, { recursive: true, force: true }).catch(() => {})
+        }
         this.#onClose()
       }
     })()

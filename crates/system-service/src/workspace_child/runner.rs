@@ -216,32 +216,25 @@ pub(super) fn run_pipe_child(start: &StartFrame, stdin_bytes: Vec<u8>) -> Result
     let _linux_sandbox = if let Some(spec) = start.sandbox.as_ref() {
         use std::os::unix::process::CommandExt;
         let mut prepared = super::sandbox::linux::PreparedLinuxSandbox::prepare(spec, false)?;
-        let ruleset_fd = prepared.ruleset_fd();
-        let network_filter = prepared.take_network_filter();
+        let hook = prepared.take_child_hook();
         unsafe {
-            command.pre_exec(move || {
-                super::sandbox::linux::apply_in_child(ruleset_fd, network_filter.as_deref())
-            });
+            command.pre_exec(move || super::sandbox::linux::apply_in_child(&hook));
         }
         Some(prepared)
     } else {
         None
     };
 
-    let mut child = command.spawn().map_err(|_| {
-        SystemServiceError::Io(io::Error::other("workspace child process failed to spawn"))
+    let mut child = command.spawn().map_err(|error| {
+        SystemServiceError::Io(io::Error::new(
+            error.kind(),
+            format!("workspace child process failed to spawn: {error}"),
+        ))
     })?;
     #[cfg(target_os = "linux")]
     drop(_linux_sandbox);
     let ownership = ChildOwnership::claim(&mut child)?;
     let mut child_stdin = child.stdin.take();
-    if let Some(input) = child_stdin.as_mut() {
-        input.write_all(&stdin_bytes)?;
-        input.flush()?;
-    }
-    if start.stdin_mode == "closed" {
-        drop(child_stdin.take());
-    }
 
     let (events_tx, events_rx) = mpsc::channel();
     spawn_output_reader(child.stdout.take(), events_tx.clone(), false);
@@ -269,6 +262,22 @@ pub(super) fn run_pipe_child(start: &StartFrame, stdin_bytes: Vec<u8>) -> Result
         },
     )?;
 
+    // Pump initial stdin_bytes asynchronously after readers & ReadyFrame so large inputs
+    // never deadlock against stdout/stderr pipe buffers or abort before ReadyFrame on EPIPE.
+    if start.stdin_mode == "closed" {
+        if let Some(input) = child_stdin.take() {
+            spawn_initial_stdin_writer(input, stdin_bytes)?;
+        }
+    } else if !stdin_bytes.is_empty() {
+        if let Some(input) = child_stdin.as_mut() {
+            if let Err(error) = input.write_all(&stdin_bytes).and_then(|_| input.flush()) {
+                if error.kind() != io::ErrorKind::BrokenPipe {
+                    return Err(error.into());
+                }
+            }
+        }
+    }
+
     run_child_loop(
         &mut child,
         child_stdin,
@@ -277,6 +286,22 @@ pub(super) fn run_pipe_child(start: &StartFrame, stdin_bytes: Vec<u8>) -> Result
         &mut output,
         start,
     )
+}
+
+fn spawn_initial_stdin_writer<W: Write + Send + 'static>(
+    mut input: W,
+    stdin_bytes: Vec<u8>,
+) -> io::Result<()> {
+    if stdin_bytes.is_empty() {
+        return Ok(());
+    }
+    thread::Builder::new()
+        .name("wanex-workspace-child-stdin".to_string())
+        .spawn(move || {
+            let _ = input.write_all(&stdin_bytes).and_then(|_| input.flush());
+            drop(input);
+        })?;
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -326,51 +351,106 @@ fn run_sandboxed_windows_pipe_child(
         WindowsProcessHandle,
     };
     use std::os::windows::io::FromRawHandle;
-    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Threading::{
-        CreateProcessAsUserW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, PROCESS_INFORMATION,
-        STARTF_USESHOWWINDOW, STARTF_USESTDHANDLES, STARTUPINFOW,
+        CreateProcessAsUserW, DeleteProcThreadAttributeList, InitializeProcThreadAttributeList,
+        UpdateProcThreadAttribute, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT,
+        EXTENDED_STARTUPINFO_PRESENT, LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION,
+        PROC_THREAD_ATTRIBUTE_HANDLE_LIST, STARTF_USESHOWWINDOW, STARTF_USESTDHANDLES,
+        STARTUPINFOEXW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
+
+    struct HandleGuard(HANDLE);
+    impl HandleGuard {
+        fn into_raw(mut self) -> HANDLE {
+            let h = self.0;
+            self.0 = std::ptr::null_mut();
+            h
+        }
+    }
+    impl Drop for HandleGuard {
+        fn drop(&mut self) {
+            if !self.0.is_null() && self.0 != INVALID_HANDLE_VALUE {
+                unsafe {
+                    CloseHandle(self.0);
+                }
+                self.0 = std::ptr::null_mut();
+            }
+        }
+    }
+
+    struct HandleListAttr {
+        _buf: Vec<usize>,
+        _handles: [HANDLE; 3],
+        ptr: LPPROC_THREAD_ATTRIBUTE_LIST,
+    }
+    impl Drop for HandleListAttr {
+        fn drop(&mut self) {
+            unsafe {
+                DeleteProcThreadAttributeList(self.ptr);
+            }
+        }
+    }
 
     let mut env = start.environment.clone();
     let sandbox = PreparedWindowsSandbox::prepare(spec, &mut env)?;
 
     let (stdin_r, stdin_w) = create_inheritable_pipe(true)?;
-    let (stdout_r, stdout_w) = match create_inheritable_pipe(false) {
-        Ok(pair) => pair,
-        Err(error) => {
-            unsafe {
-                CloseHandle(stdin_r);
-                CloseHandle(stdin_w);
-            }
-            return Err(error.into());
-        }
+    let stdin_r = HandleGuard(stdin_r);
+    let stdin_w = HandleGuard(stdin_w);
+    let (stdout_r, stdout_w) = create_inheritable_pipe(false)?;
+    let stdout_r = HandleGuard(stdout_r);
+    let stdout_w = HandleGuard(stdout_w);
+    let (stderr_r, stderr_w) = create_inheritable_pipe(false)?;
+    let stderr_r = HandleGuard(stderr_r);
+    let stderr_w = HandleGuard(stderr_w);
+
+    let mut inherited_handles = [stdin_r.0, stdout_w.0, stderr_w.0];
+    let mut attr_bytes: usize = 0;
+    unsafe {
+        InitializeProcThreadAttributeList(std::ptr::null_mut(), 1, 0, &mut attr_bytes);
+    }
+    if attr_bytes == 0 {
+        return Err(SystemServiceError::Io(io::Error::last_os_error()));
+    }
+    let mut attr_buf = vec![0usize; attr_bytes.div_ceil(std::mem::size_of::<usize>())];
+    let attr_ptr = attr_buf.as_mut_ptr() as LPPROC_THREAD_ATTRIBUTE_LIST;
+    if unsafe { InitializeProcThreadAttributeList(attr_ptr, 1, 0, &mut attr_bytes) } == 0 {
+        return Err(SystemServiceError::Io(io::Error::last_os_error()));
+    }
+    let attr_guard = HandleListAttr {
+        _buf: attr_buf,
+        _handles: inherited_handles,
+        ptr: attr_ptr,
     };
-    let (stderr_r, stderr_w) = match create_inheritable_pipe(false) {
-        Ok(pair) => pair,
-        Err(error) => {
-            unsafe {
-                CloseHandle(stdin_r);
-                CloseHandle(stdin_w);
-                CloseHandle(stdout_r);
-                CloseHandle(stdout_w);
-            }
-            return Err(error.into());
-        }
-    };
+    if unsafe {
+        UpdateProcThreadAttribute(
+            attr_guard.ptr,
+            0,
+            PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize,
+            inherited_handles.as_mut_ptr().cast(),
+            std::mem::size_of_val(&inherited_handles),
+            std::ptr::null_mut(),
+            std::ptr::null(),
+        )
+    } == 0
+    {
+        return Err(SystemServiceError::Io(io::Error::last_os_error()));
+    }
 
     let mut cmd_line = format_windows_command_line(&start.program, &start.args);
     let env_block = format_windows_environment_block(&env);
     let cwd_wide = to_wide_null(&start.cwd);
 
-    let mut startup: STARTUPINFOW = unsafe { std::mem::zeroed() };
-    startup.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
-    startup.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
-    startup.wShowWindow = SW_HIDE as u16;
-    startup.hStdInput = stdin_r;
-    startup.hStdOutput = stdout_w;
-    startup.hStdError = stderr_w;
+    let mut startup: STARTUPINFOEXW = unsafe { std::mem::zeroed() };
+    startup.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
+    startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+    startup.StartupInfo.wShowWindow = SW_HIDE as u16;
+    startup.StartupInfo.hStdInput = stdin_r.0;
+    startup.StartupInfo.hStdOutput = stdout_w.0;
+    startup.StartupInfo.hStdError = stderr_w.0;
+    startup.lpAttributeList = attr_guard.ptr;
 
     let mut proc_info: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
     let created = unsafe {
@@ -381,42 +461,34 @@ fn run_sandboxed_windows_pipe_child(
             std::ptr::null(),
             std::ptr::null(),
             1,
-            CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
+            EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
             env_block.as_ptr().cast(),
             cwd_wide.as_ptr(),
-            &startup,
+            &startup.StartupInfo,
             &mut proc_info,
         )
     };
-    unsafe {
-        CloseHandle(stdin_r);
-        CloseHandle(stdout_w);
-        CloseHandle(stderr_w);
-    }
-    if created == 0 {
-        unsafe {
-            CloseHandle(stdin_w);
-            CloseHandle(stdout_r);
-            CloseHandle(stderr_r);
-        }
-        return Err(SystemServiceError::Io(io::Error::other(
-            "workspace child sandboxed process failed to spawn",
+    let spawn_err = if created == 0 {
+        Some(io::Error::last_os_error())
+    } else {
+        None
+    };
+    drop(attr_guard);
+    drop(stdin_r);
+    drop(stdout_w);
+    drop(stderr_w);
+    if let Some(error) = spawn_err {
+        return Err(SystemServiceError::Io(io::Error::new(
+            error.kind(),
+            format!("workspace child sandboxed process failed to spawn: {error}"),
         )));
     }
 
     let mut child = WindowsProcessHandle::new(proc_info.hProcess);
     let ownership = ChildOwnership::claim_windows_handles(proc_info.hProcess, proc_info.hThread)?;
-    let mut child_stdin = Some(unsafe { std::fs::File::from_raw_handle(stdin_w as _) });
-    let child_stdout = unsafe { std::fs::File::from_raw_handle(stdout_r as _) };
-    let child_stderr = unsafe { std::fs::File::from_raw_handle(stderr_r as _) };
-
-    if let Some(input) = child_stdin.as_mut() {
-        input.write_all(&stdin_bytes)?;
-        input.flush()?;
-    }
-    if start.stdin_mode == "closed" {
-        drop(child_stdin.take());
-    }
+    let mut child_stdin = Some(unsafe { std::fs::File::from_raw_handle(stdin_w.into_raw() as _) });
+    let child_stdout = unsafe { std::fs::File::from_raw_handle(stdout_r.into_raw() as _) };
+    let child_stderr = unsafe { std::fs::File::from_raw_handle(stderr_r.into_raw() as _) };
 
     let (events_tx, events_rx) = mpsc::channel();
     spawn_output_reader(Some(child_stdout), events_tx.clone(), false);
@@ -444,6 +516,20 @@ fn run_sandboxed_windows_pipe_child(
         },
     )?;
 
+    if start.stdin_mode == "closed" {
+        if let Some(input) = child_stdin.take() {
+            spawn_initial_stdin_writer(input, stdin_bytes)?;
+        }
+    } else if !stdin_bytes.is_empty() {
+        if let Some(input) = child_stdin.as_mut() {
+            if let Err(error) = input.write_all(&stdin_bytes).and_then(|_| input.flush()) {
+                if error.kind() != io::ErrorKind::BrokenPipe {
+                    return Err(error.into());
+                }
+            }
+        }
+    }
+
     let result = run_child_loop(
         &mut child,
         child_stdin,
@@ -464,8 +550,16 @@ pub(super) fn run_child_loop(
     output: &mut impl Write,
     start: &StartFrame,
 ) -> Result<()> {
-    let mut stdout_state = OutputState::new(start.stdout_limit_bytes)?;
-    let mut stderr_state = OutputState::new(start.stderr_limit_bytes)?;
+    let mut stdout_state = if start.stdin_mode == "open" {
+        OutputState::new_streaming(start.stdout_limit_bytes)?
+    } else {
+        OutputState::new(start.stdout_limit_bytes)?
+    };
+    let mut stderr_state = if start.stdin_mode == "open" {
+        OutputState::new_streaming(start.stderr_limit_bytes)?
+    } else {
+        OutputState::new(start.stderr_limit_bytes)?
+    };
     let mut stdout_closed = false;
     let mut stderr_closed = false;
     let mut tracker = TerminationTracker::new(start);
@@ -531,14 +625,15 @@ pub(super) fn run_child_loop(
                     continue;
                 }
                 if frame.command == "terminate"
-                    && tracker.termination.is_none()
                     && matches!(frame.reason.as_deref(), Some("cancelled" | "timed_out"))
                     && frame.data_base64.is_none()
                 {
-                    tracker.termination = Some(match frame.reason.as_deref() {
-                        Some("timed_out") => TerminationRequest::TimedOut,
-                        _ => TerminationRequest::Cancelled,
-                    });
+                    if tracker.termination.is_none() {
+                        tracker.termination = Some(match frame.reason.as_deref() {
+                            Some("timed_out") => TerminationRequest::TimedOut,
+                            _ => TerminationRequest::Cancelled,
+                        });
+                    }
                 } else if frame.command == "stdin"
                     && start.stdin_mode == "open"
                     && frame.reason.is_none()

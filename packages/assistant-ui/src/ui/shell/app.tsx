@@ -883,13 +883,16 @@ function AppView({
       submittedCardKeys: cardSubmittedKeys,
       submitCardMessage: async (text: string, targetSessionId: string) => {
         if (cardTeamSelected || cardSessionId !== targetSessionId) return;
-        await dispatchRef.current?.({
+        const ok = await dispatchRef.current?.({
           type: "submit-conversation",
           input: {
             sessionId: targetSessionId,
             text,
           },
         });
+        if (ok !== true) {
+          throw new Error("Card submission failed");
+        }
       },
     }),
     [cardSessionId, cardTeamSelected, cardSubmitBusy, cardConversationState, cardSubmittedKeys],
@@ -2398,9 +2401,9 @@ function AppView({
                 if (teamSelected && snapshot.team.conversationId) {
                   const key = `team:${snapshot.team.conversationId}`;
                   const current = drafts.get(key);
+                  const { admissionKey: _staleAdmissionKey, ...preserved } = current ?? {};
                   drafts.set(key, {
-                    ...(current?.skill ? { skill: current.skill } : {}),
-                    ...(current?.picks === undefined ? {} : { picks: current.picks }),
+                    ...preserved,
                     text: current?.text.trim() ? `${current.text}\n\n${text}` : text,
                   });
                   setTeamDraftRevision((n) => n + 1);
@@ -2488,9 +2491,9 @@ function AppView({
               if (teamSelected) {
                 const key = `team:${snapshot.team.conversationId}`;
                 const current = drafts.get(key);
+                const { admissionKey: _staleAdmissionKey, ...preserved } = current ?? {};
                 drafts.set(key, {
-                  ...(current?.skill ? { skill: current.skill } : {}),
-                  ...(current?.picks === undefined ? {} : { picks: current.picks }),
+                  ...preserved,
                   text: current?.text.trim() ? `${current.text}\n\n${text}` : text,
                 });
                 setTeamDraftRevision((currentRevision) => currentRevision + 1);

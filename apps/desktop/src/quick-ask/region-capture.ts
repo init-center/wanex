@@ -101,6 +101,7 @@ export interface DesktopRegionCaptureCoordinator {
     readonly imageHeight: number;
     readonly crop: (rect: DesktopRegionCaptureRect) => Uint8Array;
   }): Promise<Uint8Array | null>;
+  getWebContents(): unknown | undefined;
   dispose(): void;
 }
 
@@ -232,6 +233,11 @@ export function createDesktopRegionCaptureCoordinator(options: {
             if (active === entry) settleActive(null);
           });
       });
+    },
+
+    getWebContents() {
+      const win = active?.window;
+      return win !== undefined && !win.isDestroyed() ? win.webContents : undefined;
     },
 
     dispose() {

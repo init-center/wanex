@@ -71,7 +71,11 @@ impl ChildOwnership {
                 std::mem::size_of_val(&limits) as u32,
             )
         };
-        let assigned = unsafe { AssignProcessToJobObject(job, process_handle) };
+        let assigned = if configured != 0 {
+            unsafe { AssignProcessToJobObject(job, process_handle) }
+        } else {
+            0
+        };
         if configured == 0 || assigned == 0 {
             let error = io::Error::last_os_error();
             unsafe {
@@ -153,7 +157,11 @@ impl ChildOwnership {
                     std::mem::size_of_val(&limits) as u32,
                 )
             };
-            let assigned = unsafe { AssignProcessToJobObject(job, child.as_raw_handle() as _) };
+            let assigned = if configured != 0 {
+                unsafe { AssignProcessToJobObject(job, child.as_raw_handle() as _) }
+            } else {
+                0
+            };
             if configured == 0 || assigned == 0 {
                 unsafe { windows_sys::Win32::Foundation::CloseHandle(job) };
                 return Err(kill_unclaimed_child(child, io::Error::last_os_error()).into());

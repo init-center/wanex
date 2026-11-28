@@ -95,7 +95,11 @@ describe("Runtime model endpoints", () => {
     await expect(resolveModelEndpoint(storage, endpoint.id, secretResolver)).resolves.toBeInstanceOf(
       AnthropicAdapter
     )
-    expect((await readFile(join(storeDir, "state.db"))).includes(secretValue)).toBe(false)
+    const stateBytes = Buffer.concat([
+      await readFile(join(storeDir, "state.db")),
+      await readFile(join(storeDir, "state.db-wal")).catch(() => Buffer.alloc(0)),
+    ])
+    expect(stateBytes.includes(secretValue)).toBe(false)
     await expect(storage.queryEvents({ limit: 10 })).resolves.toEqual(
       expect.arrayContaining([
         expect.objectContaining({

@@ -3,7 +3,7 @@ import {
   parseUsageSummaryInput,
   parseWorkspaceFileSearchInput,
 } from "@wanex/assistant-ui";
-import { assertOwnedMainFrame, type IpcSenderEvent } from "../ipc-guard.js";
+import { assertOwnedMainFrame, isOwnedMainFrame, type IpcSenderEvent } from "../ipc-guard.js";
 import { isDesktopServerProfileId } from "../server/profile.js";
 import {
   DESKTOP_ASSISTANT_IPC,
@@ -39,6 +39,7 @@ export function installDesktopAssistantIpc(options: {
   readonly ipcMain: DesktopAssistantIpcMain;
   readonly owner: DesktopAssistantLocationOwner;
   readonly getWindow: () => DesktopAssistantIpcWindow | undefined;
+  readonly isOpenExternalAuthorized?: (event: DesktopAssistantIpcEvent) => boolean;
   readonly openExternalUrl: (url: string) => Promise<void>;
 }): () => void {
   options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.readNavigation, async (event) => {
@@ -155,7 +156,12 @@ export function installDesktopAssistantIpc(options: {
     });
   });
   options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.openExternalUrl, async (event, value) => {
-    assertOwnedMainFrame(options.getWindow(), event, ASSISTANT_OWNER_ERROR);
+    if (
+      !isOwnedMainFrame(options.getWindow(), event) &&
+      !options.isOpenExternalAuthorized?.(event)
+    ) {
+      throw new Error(ASSISTANT_OWNER_ERROR);
+    }
     if (!isDesktopAllowedExternalUrl(value)) {
       throw new Error("Assistant external URL is not allowed");
     }

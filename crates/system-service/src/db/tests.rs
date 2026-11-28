@@ -88,6 +88,10 @@ fn connection_applies_wal_normal_sync_foreign_keys_and_resets_busy_timeout() {
                 .unwrap(),
             1
         );
+        let journal_mode: String = conn
+            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(journal_mode.to_ascii_lowercase(), "wal");
     }
     let conn = service.connect().unwrap();
     assert_eq!(

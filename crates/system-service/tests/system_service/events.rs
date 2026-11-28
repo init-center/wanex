@@ -213,3 +213,71 @@ fn queries_events_after_stable_cursor_without_skipping_same_millisecond_events()
         .unwrap();
     assert!(old_timestamp_only_cursor.is_empty());
 }
+
+#[test]
+fn queries_events_enforcing_combined_session_plan_and_objective_scopes() {
+    let dir = tempdir().unwrap();
+    let service = SystemService::open(dir.path()).unwrap();
+
+    for (id, session_id, plan_proposal_id, objective_id, occurred_at) in [
+        ("evt_match", "ses_1", Some("plan_1"), Some("obj_1"), 10),
+        ("evt_other_obj", "ses_1", Some("plan_1"), Some("obj_2"), 11),
+        ("evt_other_plan", "ses_1", Some("plan_2"), Some("obj_1"), 12),
+        ("evt_other_ses", "ses_2", Some("plan_1"), Some("obj_1"), 13),
+    ] {
+        service
+            .append_event(&RuntimeEvent {
+                id: id.to_string(),
+                event_type: "goal.progress".to_string(),
+                scope: EventScope {
+                    session_id: Some(session_id.to_string()),
+                    plan_proposal_id: plan_proposal_id.map(str::to_string),
+                    objective_id: objective_id.map(str::to_string),
+                    ..EventScope::default()
+                },
+                payload: json!({ "id": id }),
+                occurred_at,
+            })
+            .unwrap();
+    }
+
+    let by_session_and_objective = service
+        .query_events(QueryEvents {
+            source_message_ids: None,
+            event_type: None,
+            session_id: Some("ses_1".to_string()),
+            plan_proposal_id: None,
+            objective_id: Some("obj_1".to_string()),
+            after_occurred_at: None,
+            after_event_id: None,
+            limit: Some(10),
+        })
+        .unwrap();
+    assert_eq!(
+        by_session_and_objective
+            .iter()
+            .map(|e| e.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["evt_match", "evt_other_plan"]
+    );
+
+    let by_all_three = service
+        .query_events(QueryEvents {
+            source_message_ids: None,
+            event_type: None,
+            session_id: Some("ses_1".to_string()),
+            plan_proposal_id: Some("plan_1".to_string()),
+            objective_id: Some("obj_1".to_string()),
+            after_occurred_at: None,
+            after_event_id: None,
+            limit: Some(10),
+        })
+        .unwrap();
+    assert_eq!(
+        by_all_three
+            .iter()
+            .map(|e| e.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["evt_match"]
+    );
+}

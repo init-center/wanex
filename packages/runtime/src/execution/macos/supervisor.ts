@@ -1,3 +1,4 @@
+import { realpath } from "node:fs/promises"
 import type {
   ChildManagedProcess,
   ChildInteractiveTerminalProcess,
@@ -11,13 +12,14 @@ import {
   projectMacosSeatbeltProfile,
   type MacosSeatbeltProfileRoot
 } from "./profile.js"
-import { resolveMacosSeatbeltProgram } from "./executable.js"
+import { resolveMacosSeatbeltCommand } from "./executable.js"
 import type { ExecutionPolicySnapshot } from "@wanex/protocol"
 
 export interface MacosSeatbeltChildSupervisorOptions {
   readonly delegate: ChildSupervisor
   readonly policy: ExecutionPolicySnapshot
   readonly roots: readonly MacosSeatbeltProfileRoot[]
+  readonly tempDir?: string
 }
 
 /**
@@ -30,6 +32,7 @@ export class MacosSeatbeltChildSupervisor implements ChildSupervisor {
   readonly #startManaged: NonNullable<ChildSupervisor["startManaged"]>
   readonly #policy: ExecutionPolicySnapshot
   readonly #roots: readonly MacosSeatbeltProfileRoot[]
+  readonly #tempDir: string | undefined
 
   constructor(options: MacosSeatbeltChildSupervisorOptions) {
     if (options.delegate.startManaged === undefined) {
@@ -39,6 +42,7 @@ export class MacosSeatbeltChildSupervisor implements ChildSupervisor {
     this.#startManaged = options.delegate.startManaged.bind(options.delegate)
     this.#policy = options.policy
     this.#roots = Object.freeze(options.roots.map((root) => Object.freeze({ ...root })))
+    this.#tempDir = options.tempDir
   }
 
   async start(request: ChildSupervisorStartRequest): Promise<ChildProcessRun> {
@@ -64,21 +68,32 @@ export class MacosSeatbeltChildSupervisor implements ChildSupervisor {
   async #wrap(
     request: ChildSupervisorStartRequest,
   ): Promise<ChildSupervisorStartRequest> {
-    const program = await resolveMacosSeatbeltProgram({
+    const resolved = await resolveMacosSeatbeltCommand({
       program: request.program,
       cwd: request.cwd,
       pathValue: request.environment.PATH,
     })
+    const rawPathDirs = pathDirectoriesFromEnvironment(
+      request.environment.PATH,
+      request.cwd,
+    )
+    const expandedPathDirs = new Set<string>(rawPathDirs)
+    for (const dir of rawPathDirs) {
+      try {
+        expandedPathDirs.add(await realpath(dir))
+      } catch {
+        // Keep raw entry when directory cannot be canonicalized.
+      }
+    }
     const projection = projectMacosSeatbeltProfile({
       policy: this.#policy,
       roots: this.#roots,
       cwd: request.cwd,
-      program,
+      program: resolved.argv0,
+      executablePath: resolved.executablePath,
       args: request.args,
-      pathDirectories: pathDirectoriesFromEnvironment(
-        request.environment.PATH,
-        request.cwd,
-      ),
+      pathDirectories: [...expandedPathDirs],
+      ...(this.#tempDir === undefined ? {} : { tempDir: this.#tempDir }),
     })
     return {
       ...request,
@@ -86,6 +101,13 @@ export class MacosSeatbeltChildSupervisor implements ChildSupervisor {
         ...request.environment,
         GIT_CONFIG_GLOBAL: "/dev/null",
         GIT_CONFIG_NOSYSTEM: "1",
+        ...(this.#tempDir === undefined
+          ? {}
+          : {
+              TMPDIR: this.#tempDir,
+              TMP: this.#tempDir,
+              TEMP: this.#tempDir,
+            }),
       },
       program: MACOS_SEATBELT_EXECUTABLE,
       args: projection.command,

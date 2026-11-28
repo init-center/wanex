@@ -54,3 +54,38 @@ it.each([undefined, { streamId: "stream", sequence: 4 }, { streamId: "new-stream
     expect(f.state.snapshot?.eventCursor).toBe(4);
   },
 );
+
+it("transitions streamState back to unavailable when retrySnapshot fails", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  let state!: ReturnType<typeof useSnapshotSync>;
+  const client: Client = {
+    readSnapshot: vi.fn(async () => {
+      throw new Error("offline");
+    }),
+    dispatchAction: async () => {
+      throw new Error("unused");
+    },
+    subscribe() {
+      return () => {};
+    },
+  };
+  function Harness() {
+    state = useSnapshotSync(client, snapshot(1));
+    return null;
+  }
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => root.render(<Harness />));
+  dispose = async () => {
+    await act(async () => root.unmount());
+    host.remove();
+  };
+
+  await act(async () => {
+    state.retrySnapshot();
+  });
+  expect(state.snapshotError).toBe("offline");
+  expect(state.streamAvailable).toBe(false);
+  expect(state.streamReconnecting).toBe(false);
+});

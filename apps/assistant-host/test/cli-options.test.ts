@@ -589,12 +589,12 @@ describe("@wanex/assistant-host CLI options", () => {
     })
     expect(
       createLocalBrowserOpenCommand({
-        url: "http://127.0.0.1:57015",
+        url: "http://127.0.0.1:57015/?a=1&b=2",
         platform: "win32"
       })
     ).toEqual({
-      command: "cmd",
-      args: ["/c", "start", "", "http://127.0.0.1:57015/"]
+      command: "rundll32.exe",
+      args: ["url.dll,FileProtocolHandler", "http://127.0.0.1:57015/?a=1&b=2"]
     })
     expect(
       createLocalBrowserOpenCommand({

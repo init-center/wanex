@@ -26,8 +26,10 @@ export interface MacosSeatbeltProfileRequest {
   readonly roots: readonly MacosSeatbeltProfileRoot[]
   readonly cwd: string
   readonly program: string
+  readonly executablePath?: string
   readonly args: readonly string[]
   readonly pathDirectories: readonly string[]
+  readonly tempDir?: string
 }
 
 export interface MacosSeatbeltPathDefinition {
@@ -110,8 +112,26 @@ export function projectMacosSeatbeltProfile(
 
   const command = [request.program, ...request.args]
   const executable = executablePath(request.program, cwd)
-  if (executable !== undefined) {
-    definitions.push({ name: "EXECUTABLE", path: executable })
+  const resolvedExecutable =
+    request.executablePath !== undefined
+      ? executablePath(request.executablePath, cwd)
+      : undefined
+  const primaryExecutable = resolvedExecutable ?? executable
+  const executableDefs: string[] = []
+  if (primaryExecutable !== undefined) {
+    definitions.push({ name: "EXECUTABLE", path: primaryExecutable })
+    executableDefs.push("EXECUTABLE")
+  }
+  if (executable !== undefined && executable !== primaryExecutable) {
+    definitions.push({ name: "EXECUTABLE_LINK", path: executable })
+    executableDefs.push("EXECUTABLE_LINK")
+  }
+  const tempDir =
+    request.tempDir !== undefined
+      ? absolutePath(request.tempDir, "sandbox temp directory")
+      : undefined
+  if (tempDir !== undefined) {
+    definitions.push({ name: "TEMP_DIR", path: tempDir })
   }
   for (const [index, path] of pathDirectories.entries()) {
     definitions.push({ name: `PATH_${index}`, path })
@@ -131,11 +151,14 @@ export function projectMacosSeatbeltProfile(
     ...modeRoots.map(name =>
       `(allow file-write-xattr (require-all ${writablePath(name, protectedRoots)} (vnode-type REGULAR-FILE) (regex #"/\\.wanex-[0-9a-f]+-[0-9]+\\.tmp$") (xattr "com.apple.macl")))`),
     allowPath("file-write-unlink", removeRoots, protectedRoots),
-    executable === undefined
+    tempDir === undefined
+      ? ""
+      : `(allow file-read* file-write* file-test-existence (subpath (param "TEMP_DIR")))`,
+    executableDefs.length === 0
       ? ""
       : allowPath(
           "file-read* file-test-existence file-map-executable",
-          ["EXECUTABLE"],
+          executableDefs,
         ),
     allowPath(
       "file-read-data file-read-metadata file-test-existence file-map-executable",

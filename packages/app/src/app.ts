@@ -40,135 +40,20 @@ export async function createWanexApp(
     await runtime.dispose()
     throw error
   }
-  const agentContext = await createWanexAppAgentContextProfileManager({
-    app: runtime.app,
-    ...(options.agentContextProfile === undefined
-      ? {}
-      : { initialProfile: options.agentContextProfile })
-  })
-  const agentContextMonitor = new WanexAppAgentContextRefreshMonitor({
-    manager: agentContext
-  })
-  const extensions = createWanexAppExtensionContributionManager(
-    options.extensions?.source
-  )
-  const events = new WanexAppConversationEventHub()
-  const isModelEndpointExecutable = options.mediaGeneration === undefined
-    ? () => false
-    : options.mediaGeneration.supports.bind(options.mediaGeneration)
+  let disposed = false
+  let disposePromise: Promise<void> | undefined
+  let agentContext!: Awaited<ReturnType<typeof createWanexAppAgentContextProfileManager>>
+  let agentContextMonitor: WanexAppAgentContextRefreshMonitor | undefined
+  let extensions!: ReturnType<typeof createWanexAppExtensionContributionManager>
+  let events: WanexAppConversationEventHub | undefined
+  let isModelEndpointExecutable!: (endpoint: Parameters<NonNullable<typeof options.mediaGeneration>["supports"]>[0]) => boolean
+  let host: ReturnType<typeof runtime.app.createRuntimeHost> | undefined
+  let conversationOperations: WanexAppConversationOperationController | undefined
+  let mediaGenerationOperations: WanexAppMediaGenerationOperationController | undefined
+  let planWorkflow: PlanWorkflow | undefined
   let goalCoordinator: WanexAppGoalCoordinator | undefined
   let activeModelEndpointId: string | undefined
   let releaseTrustedProviderHost: (() => void) | undefined
-  const host = runtime.app.createRuntimeHost({
-    workerCount: options.workerCount ?? 1,
-    ...(options.documentExtractor === undefined
-      ? {}
-      : { documentExtractor: options.documentExtractor }),
-    ...(options.toolApprovalContinuation === undefined
-      ? {}
-      : { toolApprovalContinuation: options.toolApprovalContinuation }),
-    observeProviderEvent: events.observeProviderEvent,
-    observeExecutionStage: events.observeExecutionStage,
-      observeSessionTurnLifecycle(signal) {
-        events.observeSessionTurnLifecycle(signal)
-        goalCoordinator?.observeSessionTurnLifecycle(signal)
-        options.observeSessionTurnLifecycle?.(signal)
-      },
-    ...(options.mediaGeneration === undefined ? {} : { mediaGeneration: options.mediaGeneration }),
-    async resolveAgentContext(request) {
-      const discovered = agentContext.current()
-      const configured = composeWanexAppAgentContext({
-        ...(discovered === undefined ? {} : { discovered }),
-        ...(options.runtimeContext === undefined
-          ? {}
-          : { runtime: options.runtimeContext })
-      })
-      const contextualRuntime = await options.runtimeContextResolver?.(
-        request,
-        configured
-      )
-      try {
-        const resolved = contextualRuntime?.context ?? configured
-        const closed = contextualRuntime?.toolComposition === "closed"
-        const base = closed ? resolved : await extensions.prepareAgentContext(resolved)
-        const context = closed ? {
-          ...base,
-          ...(request.executionBinding === undefined ? {} : {
-            capabilityRoutes: request.executionBinding.capabilityRoutes
-          })
-        } : await prepareWanexAppModelCapabilityContext({
-          storage: runtime.storage,
-          isModelEndpointExecutable,
-          ...(options.secretResolver === undefined
-            ? {}
-            : { secretResolver: options.secretResolver }),
-          ...(base === undefined ? {} : { base }),
-          ...(request.executionBinding === undefined
-            ? {}
-            : { executionBinding: request.executionBinding })
-        })
-        return {
-          ...(contextualRuntime?.workspaceRoots === undefined ? {} : { workspaceRoots: contextualRuntime.workspaceRoots }),
-          ...(contextualRuntime?.executionResource === undefined ? {} : { executionResource: contextualRuntime.executionResource }),
-          ...(contextualRuntime?.executionEnvironment === undefined
-            ? {} : { executionEnvironment: contextualRuntime.executionEnvironment }),
-          ...(contextualRuntime?.admissionConditions === undefined
-            ? {} : { admissionConditions: contextualRuntime.admissionConditions }),
-          ...(context === undefined ? {} : { context }),
-          ...(contextualRuntime?.contextIdentity === undefined
-            ? {}
-            : { contextIdentity: contextualRuntime.contextIdentity }),
-          ...(contextualRuntime?.lease === undefined
-            ? {}
-            : { lease: contextualRuntime.lease })
-        }
-      } catch (error) {
-        await contextualRuntime?.executionResource?.complete({ outcome: "failed" })
-        contextualRuntime?.lease?.rollback()
-        throw error
-      }
-    }
-  })
-  const conversationOperations = new WanexAppConversationOperationController({
-    storage: runtime.app.storage,
-    host,
-    events,
-    ...(options.observeConversationSubmitted === undefined ? {} : { observeSubmitted: options.observeConversationSubmitted })
-  })
-  const mediaGenerationOperations =
-    new WanexAppMediaGenerationOperationController({
-      host,
-      storage: runtime.storage,
-      isModelEndpointExecutable
-    })
-  const planWorkflow = new PlanWorkflow({
-    storage: runtime.app.storage,
-    runtime: host
-  })
-  goalCoordinator = new WanexAppGoalCoordinator({
-    storage: runtime.app.storage,
-    host,
-    async resolveActiveModelEndpointId() {
-      activeModelEndpointId =
-        await readWanexAppActiveModelEndpointId(runtime.storage)
-      return activeModelEndpointId
-    },
-    observeGoalInvalidation: events.observeGoalInvalidation
-  })
-  let disposed = false
-  let disposePromise: Promise<void> | undefined
-
-  if (options.modelEndpoint !== undefined) {
-    await upsertWanexAppModelEndpoint({
-      storage: runtime.storage,
-      modelEndpoint: options.modelEndpoint
-    })
-  }
-  activeModelEndpointId = await readWanexAppActiveModelEndpointId(
-    runtime.storage
-  )
-  conversationOperations.start()
-  await goalCoordinator.start()
 
   const dispose = async (): Promise<void> => {
     if (disposePromise !== undefined) {
@@ -185,12 +70,12 @@ export async function createWanexApp(
         releaseError = error
       }
       try {
-        await agentContextMonitor.stop()
-        await goalCoordinator.dispose()
-        mediaGenerationOperations.dispose()
-        planWorkflow.dispose()
-        await conversationOperations.dispose()
-        events.dispose()
+        await agentContextMonitor?.stop()
+        await goalCoordinator?.dispose()
+        mediaGenerationOperations?.dispose()
+        planWorkflow?.dispose()
+        await conversationOperations?.dispose()
+        events?.dispose()
         await runtime.dispose()
       } catch (error) {
         if (releaseError !== undefined) {
@@ -206,6 +91,146 @@ export async function createWanexApp(
     return await disposePromise
   }
 
+  try {
+    agentContext = await createWanexAppAgentContextProfileManager({
+      app: runtime.app,
+      ...(options.agentContextProfile === undefined
+        ? {}
+        : { initialProfile: options.agentContextProfile })
+    })
+    agentContextMonitor = new WanexAppAgentContextRefreshMonitor({
+      manager: agentContext
+    })
+    extensions = createWanexAppExtensionContributionManager(
+      options.extensions?.source
+    )
+    const eventHub = new WanexAppConversationEventHub()
+    events = eventHub
+    isModelEndpointExecutable = options.mediaGeneration === undefined
+      ? () => false
+      : options.mediaGeneration.supports.bind(options.mediaGeneration)
+    const runtimeHost = runtime.app.createRuntimeHost({
+      workerCount: options.workerCount ?? 1,
+      ...(options.documentExtractor === undefined
+        ? {}
+        : { documentExtractor: options.documentExtractor }),
+      ...(options.toolApprovalContinuation === undefined
+        ? {}
+        : { toolApprovalContinuation: options.toolApprovalContinuation }),
+      observeProviderEvent: eventHub.observeProviderEvent,
+      observeExecutionStage: eventHub.observeExecutionStage,
+      observeSessionTurnLifecycle(signal) {
+        eventHub.observeSessionTurnLifecycle(signal)
+        goalCoordinator?.observeSessionTurnLifecycle(signal)
+        options.observeSessionTurnLifecycle?.(signal)
+      },
+      ...(options.mediaGeneration === undefined ? {} : { mediaGeneration: options.mediaGeneration }),
+      async resolveAgentContext(request) {
+        const discovered = agentContext.current()
+        const configured = composeWanexAppAgentContext({
+          ...(discovered === undefined ? {} : { discovered }),
+          ...(options.runtimeContext === undefined
+            ? {}
+            : { runtime: options.runtimeContext })
+        })
+        const contextualRuntime = await options.runtimeContextResolver?.(
+          request,
+          configured
+        )
+        try {
+          const resolved = contextualRuntime?.context ?? configured
+          const closed = contextualRuntime?.toolComposition === "closed"
+          const base = closed ? resolved : await extensions.prepareAgentContext(resolved)
+          const context = closed ? {
+            ...base,
+            ...(request.executionBinding === undefined ? {} : {
+              capabilityRoutes: request.executionBinding.capabilityRoutes
+            })
+          } : await prepareWanexAppModelCapabilityContext({
+            storage: runtime.storage,
+            isModelEndpointExecutable,
+            ...(options.secretResolver === undefined
+              ? {}
+              : { secretResolver: options.secretResolver }),
+            ...(base === undefined ? {} : { base }),
+            ...(request.executionBinding === undefined
+              ? {}
+              : { executionBinding: request.executionBinding })
+          })
+          return {
+            ...(contextualRuntime?.workspaceRoots === undefined ? {} : { workspaceRoots: contextualRuntime.workspaceRoots }),
+            ...(contextualRuntime?.executionResource === undefined ? {} : { executionResource: contextualRuntime.executionResource }),
+            ...(contextualRuntime?.executionEnvironment === undefined
+              ? {} : { executionEnvironment: contextualRuntime.executionEnvironment }),
+            ...(contextualRuntime?.admissionConditions === undefined
+              ? {} : { admissionConditions: contextualRuntime.admissionConditions }),
+            ...(context === undefined ? {} : { context }),
+            ...(contextualRuntime?.contextIdentity === undefined
+              ? {}
+              : { contextIdentity: contextualRuntime.contextIdentity }),
+            ...(contextualRuntime?.lease === undefined
+              ? {}
+              : { lease: contextualRuntime.lease })
+          }
+        } catch (error) {
+          await contextualRuntime?.executionResource?.complete({ outcome: "failed" })
+          contextualRuntime?.lease?.rollback()
+          throw error
+        }
+      }
+    })
+    host = runtimeHost
+    conversationOperations = new WanexAppConversationOperationController({
+      storage: runtime.app.storage,
+      host: runtimeHost,
+      events: eventHub,
+      ...(options.observeConversationSubmitted === undefined ? {} : { observeSubmitted: options.observeConversationSubmitted })
+    })
+    mediaGenerationOperations =
+      new WanexAppMediaGenerationOperationController({
+        host: runtimeHost,
+        storage: runtime.storage,
+        isModelEndpointExecutable
+      })
+    planWorkflow = new PlanWorkflow({
+      storage: runtime.app.storage,
+      runtime: runtimeHost
+    })
+    goalCoordinator = new WanexAppGoalCoordinator({
+      storage: runtime.app.storage,
+      host: runtimeHost,
+      async resolveActiveModelEndpointId() {
+        activeModelEndpointId =
+          await readWanexAppActiveModelEndpointId(runtime.storage)
+        return activeModelEndpointId
+      },
+      observeGoalInvalidation: eventHub.observeGoalInvalidation
+    })
+
+    if (options.modelEndpoint !== undefined) {
+      await upsertWanexAppModelEndpoint({
+        storage: runtime.storage,
+        modelEndpoint: options.modelEndpoint
+      })
+    }
+    activeModelEndpointId = await readWanexAppActiveModelEndpointId(
+      runtime.storage
+    )
+    conversationOperations.start()
+    await goalCoordinator.start()
+  } catch (error) {
+    await dispose().catch(() => {})
+    throw error
+  }
+
+  const readyHost = host!
+  const readyAgentContextMonitor = agentContextMonitor!
+  const readyConversationOperations = conversationOperations!
+  const readyMediaGenerationOperations = mediaGenerationOperations!
+  const readyPlanWorkflow = planWorkflow!
+  const readyGoalCoordinator = goalCoordinator!
+  const readyEvents = events!
+
   const assertActive = (): void => {
     if (disposed) {
       throw new Error("app is disposed")
@@ -213,7 +238,7 @@ export async function createWanexApp(
   }
 
   const status = (): WanexAppStatus => {
-    const processor = conversationOperations.status()
+    const processor = readyConversationOperations.status()
     return {
       disposed,
       started: processor.started,
@@ -222,7 +247,7 @@ export async function createWanexApp(
         ? {}
         : { activeModelEndpointId }),
       agentContext: agentContext.status(),
-      agentContextMonitor: agentContextMonitor.status(),
+      agentContextMonitor: readyAgentContextMonitor.status(),
       extensions: extensions.status()
     }
   }
@@ -230,15 +255,15 @@ export async function createWanexApp(
   const context: WanexAppCommandContext = {
     runtime,
     agentContext,
-    agentContextMonitor,
+    agentContextMonitor: readyAgentContextMonitor,
     extensions,
-    conversationOperations,
-    mediaGenerationOperations,
-    planWorkflow,
-    goalCoordinator,
+    conversationOperations: readyConversationOperations,
+    mediaGenerationOperations: readyMediaGenerationOperations,
+    planWorkflow: readyPlanWorkflow,
+    goalCoordinator: readyGoalCoordinator,
     isModelEndpointExecutable,
     assertActive,
-    invalidateConversationQueue: events.observeQueueChange,
+    invalidateConversationQueue: readyEvents.observeQueueChange,
     async refreshActiveModelEndpointId() {
       const endpointId =
         await requireWanexAppActiveModelEndpointId(runtime.storage)
@@ -300,14 +325,14 @@ export async function createWanexApp(
 
   return {
     commands,
-    events,
+    events: readyEvents,
     trustedExecution: {
       async prepareExecutionBinding(request) {
         assertActive()
         const modelEndpointId = request.modelEndpointId ??
           await requireWanexAppActiveModelEndpointId(runtime.storage)
         if (request.modelEndpointId === undefined) activeModelEndpointId = modelEndpointId
-        return await host.prepareExecutionBinding({
+        return await readyHost.prepareExecutionBinding({
           ...request,
           modelEndpointId
         })
@@ -318,19 +343,19 @@ export async function createWanexApp(
       },
       wake() {
         assertActive()
-        host.wake()
+        readyHost.wake()
       }
     },
     status,
     start() {
       assertActive()
-      conversationOperations.start()
+      readyConversationOperations.start()
     },
     async stop() {
       if (disposed) {
         return
       }
-      await conversationOperations.stop()
+      await readyConversationOperations.stop()
     },
     dispose
   }

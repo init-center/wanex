@@ -1,4 +1,4 @@
-import { isAbsolute, relative, resolve } from "node:path"
+import { isAbsolute, relative, resolve, sep } from "node:path"
 import type {
   LocatedRepository,
   LocalRepositoryLocatorOptions,
@@ -69,5 +69,5 @@ function requireOpaqueRepositoryId(repositoryId: string): void {
 
 function isContainedPath(parent: string, child: string): boolean {
   const path = relative(parent, child)
-  return path === "" || (!path.startsWith("..") && !isAbsolute(path))
+  return path === "" || (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path))
 }

@@ -9,6 +9,7 @@ import {
   installDesktopCardsIpc,
   type DesktopCardPopoutWindowHandle,
 } from "../src/cards/manager.js";
+import { resolveDesktopFullAccessRoots } from "../src/main-bootstrap.js";
 
 function makeTarget(overrides: Partial<DesktopCardPopoutTarget> = {}): DesktopCardPopoutTarget {
   return {
@@ -227,5 +228,62 @@ describe("Desktop detached card pop-out manager and IPC", () => {
 
     remove();
     expect(handlers.size).toBe(0);
+  });
+
+  it("serializes concurrent open calls per card, cleans up failed loads, and tracks owned webContents", async () => {
+    let createCalls = 0;
+    let releaseCreate!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseCreate = resolve;
+    });
+    const fake = createFakeWindow("win-concurrent");
+    const manager = createDesktopCardPopoutManager({
+      generateId: () => `win-${++createCalls}`,
+      createWindow: async () => {
+        await gate;
+        return fake.handle;
+      },
+    });
+
+    const p1 = manager.open(makeTarget());
+    const p2 = manager.open(makeTarget());
+    releaseCreate();
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(createCalls).toBe(1);
+    expect(r1.windowId).toBe(r2.windowId);
+    expect(manager.ownsWebContents(fake.webContents)).toBe(true);
+    expect(manager.ownsWebContents({ other: true })).toBe(false);
+
+    manager.closeAll();
+    expect(manager.ownsWebContents(fake.webContents)).toBe(false);
+
+    const failingWin = createFakeWindow("win-fail");
+    failingWin.handle.load = async () => {
+      throw new Error("load exploded");
+    };
+    const failingManager = createDesktopCardPopoutManager({
+      generateId: () => "win-fail",
+      createWindow: () => failingWin.handle,
+    });
+    await expect(failingManager.open(makeTarget())).rejects.toThrow("load exploded");
+    expect(failingWin.handle.close).toHaveBeenCalledTimes(1);
+    expect(failingManager.listOpen()).toHaveLength(0);
+  });
+
+  it("resolves all accessible drive roots on win32 and home root on POSIX", () => {
+    expect(
+      resolveDesktopFullAccessRoots({
+        platform: "win32",
+        homeDir: "C:\\Users\\asuna",
+        exists: (drive) => drive === "C:\\" || drive === "D:\\" || drive === "E:\\",
+      }),
+    ).toEqual(["C:\\", "D:\\", "E:\\"]);
+
+    expect(
+      resolveDesktopFullAccessRoots({
+        platform: "darwin",
+        homeDir: "/Users/asuna",
+      }),
+    ).toEqual(["/"]);
   });
 });

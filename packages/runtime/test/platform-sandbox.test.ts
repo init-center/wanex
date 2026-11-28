@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -174,6 +174,8 @@ describe("Phase 2117: three-platform native OS sandbox parity", () => {
     const workspace = await makeTempDir("wanex-platform-sandbox-ws-");
     const outside = await makeTempDir("wanex-platform-sandbox-out-");
     await writeFile(join(workspace, "seed.txt"), "seed\n", "utf8");
+    await mkdir(join(workspace, ".git"), { recursive: true });
+    await writeFile(join(workspace, ".git", "HEAD"), "ref: refs/heads/main\n", "utf8");
 
     const env = createPlatformSandboxExecutionEnvironment({
       environmentId: "platform_sandbox_live",
@@ -188,12 +190,14 @@ describe("Phase 2117: three-platform native OS sandbox parity", () => {
     expect(env.capabilities.filesystem.enforcement).toBe("os");
     expect(env.capabilities.pty.supported).toBe(true);
 
-    // 1. workspace-write allows writing inside workspace and blocks writes outside workspace.
+    // 1. workspace-write allows writing inside workspace and blocks writes outside workspace
+    //    as well as writes into protected read-only subpaths (such as .git).
     const rwScope = await env.bind({
       scopeId: "scope_platform_rw",
       policy: makePolicy({
         effects: ["read", "write", "create", "remove"],
         network: "unrestricted",
+        readOnlyPaths: [".git"],
       }),
       fileSystemRoots: [{ id: "workspace", path: workspace }],
     });
@@ -209,6 +213,34 @@ describe("Phase 2117: three-platform native OS sandbox parity", () => {
       });
       expect(insideWrite.exitCode, insideWrite.stderr.text).toBe(0);
       expect(await readFile(join(workspace, "created.txt"), "utf8")).toBe("ok\n");
+
+      const gitWrite = await rwScope.process.execute({
+        program: process.execPath,
+        args: [
+          "-e",
+          "const fs=require('node:fs');fs.writeFileSync(process.argv[1],'pwned\\n');",
+          join(workspace, ".git", "HEAD"),
+        ],
+        cwd: workspace,
+      });
+      expect(gitWrite.exitCode).not.toBe(0);
+      expect(await readFile(join(workspace, ".git", "HEAD"), "utf8")).toBe(
+        "ref: refs/heads/main\n",
+      );
+
+      // Large stdin (> 128 KiB) must pump asynchronously without deadlocking stdout/stderr.
+      const largePayload = "x".repeat(160 * 1024);
+      const echoStdin = await rwScope.process.execute({
+        program: process.execPath,
+        args: [
+          "-e",
+          "let n=0; process.stdout.write('y'.repeat(96*1024)); process.stdin.on('data',c=>n+=c.length); process.stdin.on('end',()=>process.stdout.write(':'+n));",
+        ],
+        cwd: workspace,
+        stdin: largePayload,
+      });
+      expect(echoStdin.exitCode, echoStdin.stderr.text).toBe(0);
+      expect(echoStdin.stdout.text.endsWith(`:${largePayload.length}`)).toBe(true);
 
       const outsideEscape = await rwScope.process.execute({
         program: process.execPath,

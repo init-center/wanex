@@ -100,17 +100,17 @@ export class NativeManagedExecutionProcess implements ManagedExecutionProcess {
     })
     this.#child.stdin.on("error", () => {})
     this.#result = this.#settle(startedAt).finally(() => options.onSettled(this))
-    const abort = (): void => { void this.terminate("cancelled") }
+    const abort = (): void => { void this.terminate("cancelled").catch(() => {}) }
     options.request.signal?.addEventListener("abort", abort, { once: true })
     let timeout: NodeJS.Timeout | undefined
     if (options.request.timeoutMs !== undefined) {
-      timeout = setTimeout(() => { void this.terminate("timed_out") }, options.request.timeoutMs)
+      timeout = setTimeout(() => { void this.terminate("timed_out").catch(() => {}) }, options.request.timeoutMs)
     }
     void this.#result.finally(() => {
       if (timeout !== undefined) clearTimeout(timeout)
       options.request.signal?.removeEventListener("abort", abort)
     }).catch(() => {})
-    if (options.request.signal?.aborted === true) void this.terminate("cancelled")
+    if (options.request.signal?.aborted === true) void this.terminate("cancelled").catch(() => {})
   }
 
   async write(input: string | Uint8Array): Promise<void> {

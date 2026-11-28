@@ -32,6 +32,7 @@ import { workspaceInput } from "./input.js";
 import { presentWorkspaceFiles, readDeliveredFile } from "./present-files.js";
 import { searchDirectory, searchWorkspace, WORKSPACE_FIND, WORKSPACE_SEARCH } from "./search.js";
 import { readWorkspaceDocument, WORKSPACE_DOCUMENT } from "./document.js";
+import { unrestrictedCommandPolicy } from "./tools.js";
 
 const TARGET_TOOLS = new Set([
   "workspace_read_text",
@@ -303,19 +304,29 @@ export async function openChildWorkspace(
       fileSystem: context.executionScope.fileSystem,
     });
     const edit = new WorkspaceApplyChangeSetTool({ scopeId, runtime });
-    const command = new WorkspaceExecTool({
-      scopeId,
-      rootDir: context.rootDir,
-      fileSystem: context.executionScope.fileSystem,
-      executionProcess: context.executionScope.process,
-      programPolicy: new ExactWorkspaceProgramPolicy(
-        Object.fromEntries(programs.map((program) => [program, program])),
-      ),
-    });
+    const commandPolicy =
+      options.generation.permissions?.preset === "full_access"
+        ? unrestrictedCommandPolicy
+        : programs.length > 0
+          ? new ExactWorkspaceProgramPolicy(
+              Object.fromEntries(programs.map((program) => [program, program])),
+            )
+          : undefined;
+    const command =
+      admitted.get("workspace_exec") !== undefined && commandPolicy !== undefined
+        ? new WorkspaceExecTool({
+            scopeId,
+            rootDir: context.rootDir,
+            fileSystem: context.executionScope.fileSystem,
+            executionProcess: context.executionScope.process,
+            programPolicy: commandPolicy,
+          })
+        : undefined;
     const tools = new ToolRegistry();
     for (const descriptor of admitted.list()) {
       if (!TARGET_TOOLS.has(descriptor.name) || descriptor.executionTarget !== "workspace")
         continue;
+      if (descriptor.name === "workspace_exec" && command === undefined) continue;
       const source = admitted.get(descriptor.name)!;
       tools.register({
         ...source,
@@ -419,6 +430,8 @@ export async function openChildWorkspace(
               } else {
                 const value = target(input);
                 if (source.name === "workspace_exec") {
+                  if (command === undefined)
+                    throw new Error("Child workspace command execution is unavailable");
                   if (value.cwd !== undefined && value.cwd !== ".") {
                     if (typeof value.cwd !== "string") throw new Error("Invalid command cwd");
                     assertChildPath(value.cwd);

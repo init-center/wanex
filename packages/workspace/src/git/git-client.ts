@@ -54,7 +54,12 @@ export class GitCommandClient {
   ): Promise<ExecutionResult> {
     let inspected = this.inspectedRoots.get(cwd)
     if (inspected === undefined) {
-      inspected = this.inspectFilters(cwd)
+      inspected = this.inspectFilters(cwd).catch((error) => {
+        if (this.inspectedRoots.get(cwd) === inspected) {
+          this.inspectedRoots.delete(cwd)
+        }
+        throw error
+      })
       this.inspectedRoots.set(cwd, inspected)
     }
     await inspected
@@ -84,15 +89,35 @@ export class GitCommandClient {
     if (drivers.size === 0) return
     const paths = await this.command(cwd, ["ls-files", "--cached", "--others", "--exclude-standard", "-z"])
     this.assertSuccess(paths, ["ls-files"])
-    const attributes = await this.command(cwd, ["check-attr", "-z", "--stdin", "filter"], paths.stdout.bytes)
-    this.assertSuccess(attributes, ["check-attr"])
-    if (attributes.stdout.text === "") return
-    const fields = attributes.stdout.text.split("\0")
-    if (fields.pop() !== "" || fields.length % 3 !== 0) throw new Error("invalid workspace Git attributes")
-    for (let index = 0; index < fields.length; index += 3) {
-      if (fields[index + 1] !== "filter") throw new Error("invalid workspace Git attribute name")
-      if (drivers.has(fields[index + 2]!)) throw new Error("executable Git filters are not supported by controlled workspace collection")
+    if (paths.stdout.bytes.byteLength === 0) return
+    const entries = paths.stdout.text.split("\0").filter(Boolean)
+    const maxChunkBytes = 256 * 1024
+    let chunk: string[] = []
+    let chunkBytes = 0
+    const inspectChunk = async (batch: readonly string[]): Promise<void> => {
+      if (batch.length === 0) return
+      const payload = Buffer.from(`${batch.join("\0")}\0`, "utf8")
+      const attributes = await this.command(cwd, ["check-attr", "-z", "--stdin", "filter"], payload)
+      this.assertSuccess(attributes, ["check-attr"])
+      if (attributes.stdout.text === "") return
+      const fields = attributes.stdout.text.split("\0")
+      if (fields.pop() !== "" || fields.length % 3 !== 0) throw new Error("invalid workspace Git attributes")
+      for (let index = 0; index < fields.length; index += 3) {
+        if (fields[index + 1] !== "filter") throw new Error("invalid workspace Git attribute name")
+        if (drivers.has(fields[index + 2]!)) throw new Error("executable Git filters are not supported by controlled workspace collection")
+      }
     }
+    for (const entry of entries) {
+      const entryBytes = Buffer.byteLength(entry, "utf8") + 1
+      if (chunk.length > 0 && chunkBytes + entryBytes > maxChunkBytes) {
+        await inspectChunk(chunk)
+        chunk = []
+        chunkBytes = 0
+      }
+      chunk.push(entry)
+      chunkBytes += entryBytes
+    }
+    await inspectChunk(chunk)
   }
 
   private assertSuccess(result: ExecutionResult, args: readonly string[]): void {

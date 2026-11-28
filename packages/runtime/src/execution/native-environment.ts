@@ -69,6 +69,7 @@ export class NativeExecutionEnvironment implements ExecutionEnvironment {
       },
       pty: {
         supported:
+          options.managedProcess === true &&
           options.strategy.kind === "supervised" &&
           options.strategy.childSupervisor.startTerminal !== undefined,
       },
@@ -272,6 +273,7 @@ class NativeExecutionScope implements ExecutionScope {
     });
     const terminalSupported =
       options.binding.policy.pty &&
+      options.binding.policy.process.managed &&
       options.strategy.kind === "supervised" &&
       options.strategy.childSupervisor.startTerminal !== undefined;
     scope = new NativeExecutionScope({
@@ -364,6 +366,11 @@ class NativeExecutionScope implements ExecutionScope {
         cwd,
         signal: linked.controller.signal,
       });
+      if (this.#closed) {
+        await managed.terminate("cancelled").catch(() => {});
+        await managed.wait().catch(() => {});
+        throw new ExecutionScopeClosedError();
+      }
       void managed
         .wait()
         .finally(() => {

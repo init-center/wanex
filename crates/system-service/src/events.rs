@@ -51,7 +51,10 @@ impl SystemService {
         let after = query.after_occurred_at.unwrap_or(i64::MIN);
         let after_event_id = query.after_event_id.unwrap_or_default();
 
-        if query.source_message_ids.is_some() || query.event_type.is_some() {
+        let scope_count = usize::from(query.session_id.is_some())
+            + usize::from(query.plan_proposal_id.is_some())
+            + usize::from(query.objective_id.is_some());
+        if query.source_message_ids.is_some() || query.event_type.is_some() || scope_count > 1 {
             use rusqlite::{params_from_iter, types::Value};
             let mut sql = "SELECT id, event_type, scope_session_id, scope_turn_id,
                 scope_attempt_id, scope_input_id, scope_message_id, scope_resource_id,

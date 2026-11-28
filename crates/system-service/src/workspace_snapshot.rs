@@ -1,4 +1,3 @@
-use crate::atomic_file::acquire_path_write_lock;
 use crate::{Result, SystemServiceError};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -111,7 +110,9 @@ pub fn run_workspace_snapshot_helper(
 
     verify_repository(&repository_root, git_bin)?;
     let lock_path = crate::workspace_lock::workspace_mutation_lock_path(&repository_root)?;
-    let _lock = acquire_path_write_lock(&lock_path)?;
+    let lock_file = crate::workspace_lock::open_workspace_mutation_lock_file(&lock_path)?;
+    lock_file.lock()?;
+    let _lock = lock_file;
     expected_root.verify(&repository_root)?;
     verify_repository(&repository_root, git_bin)?;
 

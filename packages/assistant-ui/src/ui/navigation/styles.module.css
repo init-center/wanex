@@ -3,6 +3,9 @@
 html[data-window-chrome="integrated-macos"] .topbar, html[data-window-chrome="integrated-windows"] .topbar { -webkit-app-region: drag; user-select: none; }
 html[data-window-chrome="integrated-macos"] .topbar button, html[data-window-chrome="integrated-macos"] .top-actions, html[data-window-chrome="integrated-windows"] .topbar button, html[data-window-chrome="integrated-windows"] .top-actions { -webkit-app-region: no-drag; }
 html[data-window-chrome="integrated-windows"] .topbar { padding-right: 144px; }
+@media (min-width: 1181px) {
+  html[data-window-chrome="integrated-windows"] [data-ui-layout]:has(> [data-ui-workbench]:not([hidden])) .topbar { padding-right: 10px; }
+}
 .top-actions { min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
 .topbar-title { min-width: 0; display: flex; align-items: center; gap: 8px; }
 .title-avatars { display: flex; align-items: center; flex: none; }
@@ -37,6 +40,8 @@ html[data-window-chrome="integrated-macos"] [data-ui-sidebar-collapsed="true"] .
   line-height: var(--lh-body);
 
 }
+html[data-window-chrome="integrated-macos"] .sidebar::before, html[data-window-chrome="integrated-windows"] .sidebar::before { content: ""; position: absolute; inset: 0 0 auto; height: 44px; -webkit-app-region: drag; }
+html[data-window-chrome="integrated-macos"] .sidebar button, html[data-window-chrome="integrated-windows"] .sidebar button { -webkit-app-region: no-drag; }
 .sidebar-full { display: contents; }
 .drawer-close { display: none; }
 .nav-action, .settings-button, .new-button {

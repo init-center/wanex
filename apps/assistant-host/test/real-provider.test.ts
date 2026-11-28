@@ -253,7 +253,7 @@ idempotencyKey: "team-local-pass-agent",
     expect(containsSensitiveText(rendererValues, storeDir)).toBe(false)
     expect(containsSensitiveText(rendererValues, serviceBin)).toBe(false)
 
-    const stateDb = await readFile(join(storeDir, "state.db"))
+    const stateDb = await readSqliteStoreBytes(storeDir)
     expect(stateDb.includes(secretValue)).toBe(false)
     expect(stateDb.includes(credentialRef)).toBe(true)
   })
@@ -521,7 +521,7 @@ idempotencyKey: "team-local-pass-agent",
     expect(containsSensitiveText(rendererValues, storeDir)).toBe(false)
     expect(containsSensitiveText(rendererValues, serviceBin)).toBe(false)
 
-    const stateDb = await readFile(join(storeDir, "state.db"))
+    const stateDb = await readSqliteStoreBytes(storeDir)
     expect(stateDb.includes(secretRef)).toBe(true)
     expect(stateDb.includes(secretValue)).toBe(false)
   })
@@ -607,7 +607,7 @@ idempotencyKey: "team-local-pass-agent",
     expect(containsSensitiveText(rendererValues, storeDir)).toBe(false)
     expect(containsSensitiveText(rendererValues, serviceBin)).toBe(false)
 
-    const stateDb = await readFile(join(storeDir, "state.db"))
+    const stateDb = await readSqliteStoreBytes(storeDir)
     expect(stateDb.includes(secretRef)).toBe(true)
     expect(stateDb.includes(secretValue)).toBe(false)
   })
@@ -1216,6 +1216,12 @@ async function waitForProviderRequestCount(
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+async function readSqliteStoreBytes(storeDir: string): Promise<Buffer> {
+  const main = await readFile(join(storeDir, "state.db"))
+  const wal = await readFile(join(storeDir, "state.db-wal")).catch(() => Buffer.alloc(0))
+  return Buffer.concat([main, wal])
 }
 
 async function createTempDir(prefix: string): Promise<string> {

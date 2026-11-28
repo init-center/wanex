@@ -74,19 +74,29 @@ pub(crate) fn validate(path: &Path, metadata: &fs::Metadata) -> Result<()> {
         let read =
             unsafe { libc::llistxattr(path.as_ptr(), names.as_mut_ptr().cast(), names.len()) };
         if read < 0 {
-            return Err(io::Error::last_os_error().into());
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() == Some(libc::ENOTSUP)
+                || error.raw_os_error() == Some(libc::EOPNOTSUPP)
+            {
+                names.clear();
+            } else {
+                return Err(error.into());
+            }
+        } else {
+            names.truncate(read as usize);
         }
-        names.truncate(read as usize);
-        if read > 0 {
-            // macOS automatically assigns this OS-owned provenance marker to
-            // newly created files too. The native save policy owns access
-            // preservation; other attributes remain unsupported.
+        if !names.is_empty() {
+            // macOS assigns OS-owned provenance/MACL markers and SELinux Linux
+            // assigns security.selinux to newly created files too; other
+            // extended attributes remain unsupported.
             if names
                 .split(|byte| *byte == 0)
                 .filter(|name| !name.is_empty())
                 .any(|name| {
-                    !(cfg!(target_os = "macos")
+                    let allowed_os_attr = (cfg!(target_os = "macos")
                         && (name == b"com.apple.provenance" || name == b"com.apple.macl"))
+                        || (cfg!(target_os = "linux") && name == b"security.selinux");
+                    !allowed_os_attr
                 })
             {
                 return Err(io::Error::new(
@@ -253,7 +263,10 @@ fn reject_macos_acl(path: &std::ffi::CStr) -> Result<()> {
     let acl = unsafe { acl_get_file(path.as_ptr(), 0x100) }; // ACL_TYPE_EXTENDED
     if acl.is_null() {
         let error = io::Error::last_os_error();
-        if error.raw_os_error() == Some(libc::ENOENT) {
+        if error.raw_os_error() == Some(libc::ENOENT)
+            || error.raw_os_error() == Some(libc::ENOTSUP)
+            || error.raw_os_error() == Some(libc::EOPNOTSUPP)
+        {
             return Ok(());
         }
         return Err(error.into());

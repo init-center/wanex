@@ -530,7 +530,7 @@ function validAttributes(value: unknown): boolean {
 export async function inspectWorkspaceFiles(options: WorkspaceTransactionOptions, files: readonly WorkspaceExecutionFilePlan[]): Promise<readonly WorkspaceFileInspection[]> {
   const result = await options.executionScope.process.execute({
     program: options.serviceBin,
-    args: ["--workspace-transaction", "--root", options.rootDir, "--transaction", options.transactionId, "--inspect-only"],
+    args: [...(options.serviceArgsPrefix ?? []), "--workspace-transaction", "--root", options.rootDir, "--transaction", options.transactionId, "--inspect-only"],
     cwd: options.rootDir, timeoutMs: DEFAULT_STARTUP_TIMEOUT_MS,
     stdin: JSON.stringify({ protocol: PROTOCOL, command: "inspect", transaction_id: options.transactionId, files: toWireFiles(files) }) + "\n",
     output: { stdoutBytes: MAX_FRAME_BYTES, stderrBytes: MAX_STDERR_BYTES }

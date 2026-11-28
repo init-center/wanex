@@ -1,8 +1,8 @@
 use crate::{Result, SystemServiceError};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
-use std::io::{BufRead, Read, Write};
+use std::collections::{BTreeMap, VecDeque};
+use std::io::{self, BufRead, Read, Write};
 use std::sync::mpsc::Sender;
 use std::thread;
 
@@ -158,12 +158,21 @@ pub(super) struct OutputState {
     pub(super) observed: u64,
     limit: u64,
     streamed: u64,
+    retain_buffered: bool,
     head: Vec<u8>,
-    tail: Vec<u8>,
+    tail: VecDeque<u8>,
 }
 
 impl OutputState {
     pub(super) fn new(limit: u64) -> Result<Self> {
+        Self::with_retention(limit, true)
+    }
+
+    pub(super) fn new_streaming(limit: u64) -> Result<Self> {
+        Self::with_retention(limit, false)
+    }
+
+    fn with_retention(limit: u64, retain_buffered: bool) -> Result<Self> {
         if limit > MAX_OUTPUT_BYTES {
             return Err(SystemServiceError::InvalidInput(
                 "workspace child output limit exceeds the hard maximum".to_string(),
@@ -173,20 +182,24 @@ impl OutputState {
             observed: 0,
             limit,
             streamed: 0,
+            retain_buffered,
             head: Vec::new(),
-            tail: Vec::new(),
+            tail: VecDeque::new(),
         })
     }
 
     pub(super) fn append(&mut self, bytes: &[u8]) -> Vec<u8> {
         self.observed = self.observed.saturating_add(bytes.len() as u64);
-        let head_limit = self.limit.div_ceil(2) as usize;
-        let tail_limit = (self.limit / 2) as usize;
-        let mut offset = 0;
         let live_limit = self.limit.saturating_sub(self.streamed) as usize;
         let live_size = live_limit.min(bytes.len());
         let live = bytes[..live_size].to_vec();
         self.streamed = self.streamed.saturating_add(live_size as u64);
+        if !self.retain_buffered {
+            return live;
+        }
+        let head_limit = self.limit.div_ceil(2) as usize;
+        let tail_limit = (self.limit / 2) as usize;
+        let mut offset = 0;
         if self.head.len() < head_limit {
             let retained = (head_limit - self.head.len()).min(bytes.len());
             self.head.extend_from_slice(&bytes[..retained]);
@@ -195,9 +208,16 @@ impl OutputState {
         if tail_limit == 0 || offset >= bytes.len() {
             return live;
         }
-        self.tail.extend_from_slice(&bytes[offset..]);
-        if self.tail.len() > tail_limit {
-            self.tail.drain(..self.tail.len() - tail_limit);
+        let remaining = &bytes[offset..];
+        if remaining.len() >= tail_limit {
+            self.tail.clear();
+            self.tail.extend(&remaining[remaining.len() - tail_limit..]);
+        } else {
+            let excess = (self.tail.len() + remaining.len()).saturating_sub(tail_limit);
+            if excess > 0 {
+                self.tail.drain(..excess);
+            }
+            self.tail.extend(remaining);
         }
         live
     }
@@ -205,12 +225,14 @@ impl OutputState {
     pub(super) fn retained(&self) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(self.head.len() + self.tail.len());
         bytes.extend_from_slice(&self.head);
-        bytes.extend_from_slice(&self.tail);
+        let (front, back) = self.tail.as_slices();
+        bytes.extend_from_slice(front);
+        bytes.extend_from_slice(back);
         bytes
     }
 
     pub(super) fn truncated(&self) -> bool {
-        self.observed > (self.head.len() + self.tail.len()) as u64
+        self.observed > self.limit
     }
 }
 
@@ -272,6 +294,7 @@ pub(super) fn spawn_output_reader(
                         return;
                     }
                 }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(_) => {
                     let _ = sender.send(if stderr {
                         Event::StderrClosed
@@ -320,19 +343,46 @@ pub(super) fn read_frame<T: for<'de> Deserialize<'de>>(
 }
 
 fn read_line(input: &mut impl BufRead) -> Result<Option<String>> {
-    let mut line = String::new();
-    let bytes = input.read_line(&mut line)?;
-    if bytes == 0 {
+    let mut raw = Vec::new();
+    let mut found_newline = false;
+    loop {
+        let available = match input.fill_buf() {
+            Ok(buf) => buf,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error.into()),
+        };
+        if available.is_empty() {
+            break;
+        }
+        let consume = if let Some(pos) = available.iter().position(|byte| *byte == b'\n') {
+            found_newline = true;
+            pos + 1
+        } else {
+            available.len()
+        };
+        if raw.len().saturating_add(consume) > MAX_FRAME_BYTES {
+            input.consume(consume);
+            return Err(invalid_input("workspace child frame exceeded its limit"));
+        }
+        raw.extend_from_slice(&available[..consume]);
+        input.consume(consume);
+        if found_newline {
+            break;
+        }
+    }
+    if raw.is_empty() {
         return Ok(None);
     }
-    if bytes > MAX_FRAME_BYTES || !line.ends_with('\n') {
+    if !found_newline {
         return Err(invalid_input("workspace child frame exceeded its limit"));
     }
-    line.pop();
-    if line.ends_with('\r') {
-        line.pop();
+    raw.pop();
+    if raw.last() == Some(&b'\r') {
+        raw.pop();
     }
-    Ok(Some(line))
+    String::from_utf8(raw)
+        .map(Some)
+        .map_err(|_| invalid_input("workspace child frame is not valid UTF-8"))
 }
 
 pub(super) fn validate_start(start: &StartFrame) -> Result<()> {

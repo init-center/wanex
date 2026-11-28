@@ -1,8 +1,8 @@
 use crate::{Result, SystemService, SystemServiceError, BASELINE_SCHEMA, CURRENT_SCHEMA_VERSION};
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use rusqlite::{Connection, ErrorCode, Transaction, TransactionBehavior};
 use std::ops::{Deref, DerefMut};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const SQLITE_BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const CURRENT_SCHEMA_NAME: &str = "baseline";
@@ -51,8 +51,14 @@ impl SystemService {
     pub(crate) fn initialize_schema(&self) -> Result<()> {
         let conn = self.connect()?;
         if application_table_count(&conn)? != 0 {
-            return validate_schema_marker(&conn);
+            validate_schema_marker(&conn)?;
+            ensure_wal_mode(&conn)?;
+            return Ok(());
         }
+
+        // PRAGMA journal_mode = WAL must execute outside any transaction; inside
+        // BEGIN IMMEDIATE SQLite silently leaves a new store in DELETE mode.
+        ensure_wal_mode(&conn)?;
 
         conn.execute_batch("BEGIN IMMEDIATE")?;
         let initialize = (|| {
@@ -90,9 +96,10 @@ impl SystemService {
             Some((connection, previous_timeout)) => (connection, Some(previous_timeout)),
             None => {
                 let connection = Connection::open(&self.db_path)?;
+                connection.busy_timeout(timeout)?;
                 connection.pragma_update(None, "foreign_keys", "ON")?;
                 connection.pragma_update(None, "synchronous", "NORMAL")?;
-                (connection, None)
+                (connection, Some(timeout))
             }
         };
         if applied_timeout != Some(timeout) {
@@ -119,6 +126,49 @@ pub(crate) fn begin_immediate_write_transaction(conn: &mut Connection) -> Result
 pub(crate) fn begin_read_transaction(conn: &mut Connection) -> Result<Transaction<'_>> {
     conn.transaction_with_behavior(TransactionBehavior::Deferred)
         .map_err(Into::into)
+}
+
+fn is_sqlite_busy(error: &rusqlite::Error) -> bool {
+    matches!(
+        error,
+        rusqlite::Error::SqliteFailure(sqlite_err, _)
+            if matches!(
+                sqlite_err.code,
+                ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked
+            )
+    )
+}
+
+fn ensure_wal_mode(conn: &Connection) -> Result<()> {
+    let deadline = Instant::now() + SQLITE_BUSY_TIMEOUT;
+    let mut backoff = Duration::from_millis(2);
+    loop {
+        match conn.query_row("PRAGMA journal_mode", [], |row| row.get::<_, String>(0)) {
+            Ok(mode) if mode.eq_ignore_ascii_case("wal") => return Ok(()),
+            Ok(_) => {}
+            Err(error) if is_sqlite_busy(&error) && Instant::now() < deadline => {
+                std::thread::sleep(backoff);
+                backoff = (backoff * 2).min(Duration::from_millis(50));
+                continue;
+            }
+            Err(error) => return Err(error.into()),
+        }
+        match conn.query_row("PRAGMA journal_mode = WAL", [], |row| {
+            row.get::<_, String>(0)
+        }) {
+            Ok(updated_mode) if updated_mode.eq_ignore_ascii_case("wal") => return Ok(()),
+            Ok(updated_mode) => {
+                return Err(SystemServiceError::Invariant(format!(
+                    "SQLite failed to enable WAL journal mode (got {updated_mode})"
+                )));
+            }
+            Err(error) if is_sqlite_busy(&error) && Instant::now() < deadline => {
+                std::thread::sleep(backoff);
+                backoff = (backoff * 2).min(Duration::from_millis(50));
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
 }
 
 fn application_table_count(conn: &Connection) -> Result<i64> {

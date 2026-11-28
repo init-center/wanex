@@ -140,8 +140,6 @@ impl SystemService {
                 "cannot replace an immutable resource".into(),
             ));
         }
-        prepared.commit()?;
-
         let updated_at = crate::util::now_ms();
         let record = FileRecord {
             resource_id: resource_id.clone(),
@@ -175,8 +173,11 @@ impl SystemService {
                 updated_at,
             ],
         )?;
+        // Commit the staged file after the DB upsert succeeds (prepared.commit already
+        // fsyncs the temp file and parent directory) so SQLite validation/constraint
+        // failures never overwrite destination bytes on disk.
+        prepared.commit()?;
         tx.commit()?;
-        crate::util::sync_parent_dir(&absolute_path)?;
 
         Ok(record)
     }

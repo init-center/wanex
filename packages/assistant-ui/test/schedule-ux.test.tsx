@@ -388,26 +388,27 @@ describe("SchedulesSection upgraded UX", () => {
           action: action.type,
           snapshot,
           output: {
-            kind: "assistant.library",
-            available: true,
-            assistants: [
-              {
-                id: "asst_ops",
-                revision: 1,
-                archived: false,
-                updatedAt: 1_000,
-                avatarId: "compass",
-                name: "Ops Reviewer",
-                description: "Daily ops",
-                identity: "Ops",
-                workingRules: "Concise",
-                access: "standard",
-                skills: [],
-                mcpServerIds: [],
-              },
-            ],
+            kind: "web.assistant-library",
+            result: {
+              kind: "assistant.library",
+              available: true,
+              assistants: [
+                {
+                  id: "asst_ops",
+                  revision: 1,
+                  archived: false,
+                  updatedAt: 1_000,
+                  avatarId: "pearl",
+                  name: "Ops Reviewer",
+                  description: "Daily ops",
+                  identity: "Ops",
+                  workingRules: "Concise",
+                  access: "workspace",
+                },
+              ],
+            },
           },
-        } as unknown as ActionResult;
+        } as ActionResult;
       }
       if (action.type === "create-schedule") {
         return {
@@ -757,5 +758,54 @@ describe("SchedulesSection upgraded UX", () => {
     expect(document.querySelector("[data-ui-schedule-history-list]")?.textContent).toContain(
       "manually skipped",
     );
+  });
+
+  it("parses web.assistant-library output for schedule assistant names", async () => {
+    const withAssistant = makeSummary({
+      scheduleId: "schedule_00000000000000000000000000000009",
+      title: "Analyst brief",
+      assistantId: "asst_analyst",
+    });
+    const snapshot = createSnapshot([withAssistant]);
+    const dispatch: DispatchActionResult = async (action) => {
+      if (action.type === "list-assistants") {
+        return {
+          ok: true,
+          action: action.type,
+          snapshot,
+          output: {
+            kind: "web.assistant-library",
+            result: {
+              kind: "assistant.library",
+              available: true,
+              assistants: [
+                {
+                  id: "asst_analyst",
+                  revision: 1,
+                  archived: false,
+                  updatedAt: 1000,
+                  name: "Research Analyst",
+                  description: "Reads briefs",
+                  identity: "",
+                  workingRules: "",
+                  access: "workspace",
+                },
+              ],
+            },
+          },
+        } as ActionResult;
+      }
+      return { ok: true, action: action.type, snapshot } as ActionResult;
+    };
+
+    const container = await mount(
+      <SchedulesSection
+        scheduleSettings={snapshot.view.settings.schedules}
+        snapshot={snapshot}
+        dispatch={dispatch}
+        onOpenSession={vi.fn()}
+      />,
+    );
+    expect(container.textContent).toContain("Research Analyst");
   });
 });

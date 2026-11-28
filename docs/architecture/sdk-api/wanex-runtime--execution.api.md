@@ -1904,6 +1904,8 @@ export interface MacosSeatbeltChildSupervisorOptions {
     readonly policy: ExecutionPolicySnapshot;
     // (undocumented)
     readonly roots: readonly MacosSeatbeltProfileRoot[];
+    // (undocumented)
+    readonly tempDir?: string;
 }
 
 // @public (undocumented)
@@ -1942,6 +1944,8 @@ export interface MacosSeatbeltExecutionEnvironmentOptions {
     // (undocumented)
     readonly nativeEnvironmentFactory: (options: NativeExecutionEnvironmentOptions) => ExecutionEnvironment;
     // (undocumented)
+    readonly platform?: NodeJS.Platform;
+    // (undocumented)
     readonly providerRevision?: string;
     // (undocumented)
     readonly terminationGraceMs?: number;
@@ -1972,6 +1976,8 @@ export interface MacosSeatbeltProfileRequest {
     // (undocumented)
     readonly cwd: string;
     // (undocumented)
+    readonly executablePath?: string;
+    // (undocumented)
     readonly pathDirectories: readonly string[];
     // (undocumented)
     readonly policy: ExecutionPolicySnapshot;
@@ -1979,6 +1985,8 @@ export interface MacosSeatbeltProfileRequest {
     readonly program: string;
     // (undocumented)
     readonly roots: readonly MacosSeatbeltProfileRoot[];
+    // (undocumented)
+    readonly tempDir?: string;
 }
 
 // @public (undocumented)

@@ -57,6 +57,7 @@ export interface DesktopCardPopoutManager {
   closeForSession(sessionId: string): number;
   closeAll(): void;
   listOpen(): readonly DesktopCardPopoutState[];
+  ownsWebContents(candidate: unknown): boolean;
 }
 
 export function createDesktopCardPopoutManager(options: {
@@ -72,6 +73,7 @@ export function createDesktopCardPopoutManager(options: {
   const generateId = options.generateId ?? (() => `card-${randomUUID()}`);
   const byId = new Map<string, PopoutEntry>();
   const byKey = new Map<string, string>();
+  const pending = new Map<string, Promise<DesktopCardPopoutState>>();
 
   function pruneDestroyed(): void {
     for (const [id, entry] of byId) {
@@ -108,27 +110,52 @@ export function createDesktopCardPopoutManager(options: {
         }
         byKey.delete(dedupeKey);
       }
-      if (byId.size >= maxWindows) {
+      const inFlight = pending.get(dedupeKey);
+      if (inFlight !== undefined) {
+        return await inFlight;
+      }
+      if (byId.size + pending.size >= maxWindows) {
         throw new Error(`Maximum of ${maxWindows} detached card windows reached`);
       }
 
-      const windowId = generateId();
-      const win = await options.createWindow(windowId, target);
-      const entry: PopoutEntry = {
-        windowId,
-        dedupeKey,
-        target,
-        window: win,
-        alwaysOnTop: false,
-      };
-      byId.set(windowId, entry);
-      byKey.set(dedupeKey, windowId);
-      win.onClosed(() => {
-        byId.delete(windowId);
-        if (byKey.get(dedupeKey) === windowId) byKey.delete(dedupeKey);
-      });
-      await win.load?.();
-      return stateOf(entry);
+      const task = (async () => {
+        const windowId = generateId();
+        const win = await options.createWindow(windowId, target);
+        const entry: PopoutEntry = {
+          windowId,
+          dedupeKey,
+          target,
+          window: win,
+          alwaysOnTop: false,
+        };
+        byId.set(windowId, entry);
+        byKey.set(dedupeKey, windowId);
+        win.onClosed(() => {
+          byId.delete(windowId);
+          if (byKey.get(dedupeKey) === windowId) byKey.delete(dedupeKey);
+        });
+        try {
+          await win.load?.();
+        } catch (error) {
+          byId.delete(windowId);
+          if (byKey.get(dedupeKey) === windowId) byKey.delete(dedupeKey);
+          if (!win.isDestroyed()) {
+            try {
+              win.close();
+            } catch {
+              // Best-effort cleanup of a failed popout window.
+            }
+          }
+          throw error;
+        }
+        return stateOf(entry);
+      })();
+      pending.set(dedupeKey, task);
+      try {
+        return await task;
+      } finally {
+        if (pending.get(dedupeKey) === task) pending.delete(dedupeKey);
+      }
     },
 
     read(windowId, sender) {
@@ -203,6 +230,17 @@ export function createDesktopCardPopoutManager(options: {
     listOpen() {
       pruneDestroyed();
       return [...byId.values()].map(stateOf);
+    },
+
+    ownsWebContents(candidate) {
+      pruneDestroyed();
+      if (candidate === undefined) return false;
+      for (const entry of byId.values()) {
+        if (!entry.window.isDestroyed() && entry.window.webContents === candidate) {
+          return true;
+        }
+      }
+      return false;
     },
   };
 }

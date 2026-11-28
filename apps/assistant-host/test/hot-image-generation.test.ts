@@ -612,7 +612,10 @@ describe("Assistant Host hot image generation", () => {
       expect(JSON.stringify(operations[0]?.error)).toContain(
         "provider-private-policy-detail",
       );
-      const stateDb = await readFile(join(storeDir, "state.db"));
+      const stateDb = Buffer.concat([
+        await readFile(join(storeDir, "state.db")),
+        await readFile(join(storeDir, "state.db-wal")).catch(() => Buffer.alloc(0)),
+      ]);
       expect(stateDb.includes("failed-image-secret")).toBe(false);
     } finally {
       await storage.dispose();

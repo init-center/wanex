@@ -1,6 +1,6 @@
 import { useListLayoutMotion } from "../primitives/use-list-layout-motion.js";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import type { AssistantProfile } from "@wanex/assistant/assistants";
+import { isAssistantLibrary, type AssistantProfile } from "@wanex/assistant/assistants";
 import type {
   ScheduleDefinition,
   ScheduleDefinitionSummary,
@@ -142,14 +142,17 @@ export function SchedulesSection({
     (form?.assistantId !== undefined && form.assistantId.length > 0);
   useEffect(() => {
     if (!needsAssistants || assistantsLoaded.current) return;
-    assistantsLoaded.current = true;
     let active = true;
     void Promise.resolve(dispatchRef.current({ type: "list-assistants" }))
       .then((result) => {
         if (!active || !result?.ok) return;
         const output = result.output;
-        if (output && typeof output === "object" && "assistants" in output && Array.isArray(output.assistants)) {
-          setAssistants(output.assistants as readonly AssistantProfile[]);
+        if (
+          output?.kind === "web.assistant-library" &&
+          isAssistantLibrary(output.result)
+        ) {
+          assistantsLoaded.current = true;
+          setAssistants(output.result.assistants);
         }
       })
       .catch(() => {});

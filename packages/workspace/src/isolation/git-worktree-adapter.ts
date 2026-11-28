@@ -84,8 +84,13 @@ export class GitWorktreeIsolationAdapter implements WorkspaceIsolationAdapter {
       repository.worktreeParent,
       lease.id
     )
+    const actualRoot = resolve(lease.rootDir)
+    const rootMatches =
+      process.platform === "win32"
+        ? actualRoot.toLowerCase() === expected.rootDir.toLowerCase()
+        : actualRoot === expected.rootDir
     if (
-      resolve(lease.rootDir) !== expected.rootDir ||
+      !rootMatches ||
       lease.branchName !== expected.runtimeRef
     ) {
       throw new Error("git worktree lease is not owned by this runtime")

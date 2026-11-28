@@ -66,7 +66,19 @@ export function projectHelperSandboxSpec(
   if (policy.isolation === "none" && policy.network === "unrestricted") {
     return undefined;
   }
-  const byId = new Map(input.roots.map((root) => [root.id, root.path]));
+  const byId = new Map<string, string>();
+  for (const root of input.roots) {
+    if (byId.has(root.id)) {
+      throw new Error(`execution filesystem root binding is duplicated: ${root.id}`);
+    }
+    byId.set(root.id, root.path);
+  }
+  const policyIds = new Set(policy.filesystem.roots.map((root) => root.id));
+  for (const id of byId.keys()) {
+    if (!policyIds.has(id)) {
+      throw new Error(`execution filesystem root binding is unexpected: ${id}`);
+    }
+  }
   const writableRoots: string[] = [];
   const readOnlySubpaths: string[] = [];
 
@@ -86,13 +98,18 @@ export function projectHelperSandboxSpec(
     }
   }
 
+  const dedupedReadOnlySubpaths = [...new Set(readOnlySubpaths)].sort();
+  if (dedupedReadOnlySubpaths.length > 64) {
+    throw new Error("execution sandbox read-only subpaths exceed limit of 64");
+  }
+
   const mode = writableRoots.length > 0 ? "workspace_write" : "read_only";
   return {
     mode,
     writableRoots: mode === "workspace_write" ? [...new Set(writableRoots)].sort() : [],
-    ...(readOnlySubpaths.length === 0
+    ...(dedupedReadOnlySubpaths.length === 0
       ? {}
-      : { readOnlySubpaths: [...new Set(readOnlySubpaths)].sort() }),
+      : { readOnlySubpaths: dedupedReadOnlySubpaths }),
     network: policy.network,
     ...(mode === "workspace_write" && input.tempDir !== undefined
       ? { tempDir: input.tempDir }
@@ -267,22 +284,17 @@ class HelperSandboxEnvironmentCore implements ExecutionEnvironment {
     let ownedTempDir: string | undefined;
     try {
       const roots = await canonicalRoots(request.fileSystemRoots);
-      const needsWritableTemp =
-        policy.isolation === "os" &&
-        policy.filesystem.roots.some((root) =>
-          root.effects.some(
-            (effect) => effect === "write" || effect === "create" || effect === "remove",
-          ),
-        );
-      if (needsWritableTemp) {
+      const previewSpec = projectHelperSandboxSpec({ policy, roots });
+      if (previewSpec?.mode === "workspace_write") {
         const createdTemp = await mkdtemp(join(tmpdir(), "wanex-sandbox-tmp-"));
         ownedTempDir = await realpath(createdTemp);
       }
-      const sandboxSpec = projectHelperSandboxSpec({
-        policy,
-        roots,
-        ...(ownedTempDir === undefined ? {} : { tempDir: ownedTempDir }),
-      });
+      const sandboxSpec =
+        previewSpec === undefined
+          ? undefined
+          : ownedTempDir === undefined
+            ? previewSpec
+            : { ...previewSpec, tempDir: ownedTempDir };
       const delegate = this.#options.nativeEnvironmentFactory({
         environmentId: `${request.scopeId}.native`,
         providerRevision: "1",
@@ -507,6 +519,7 @@ function nativeProcessOptions(
     ...(options.cleanupTimeoutMs === undefined
       ? {}
       : { cleanupTimeoutMs: options.cleanupTimeoutMs }),
+    ...(options.platform === undefined ? {} : { platform: options.platform }),
   };
 }
 

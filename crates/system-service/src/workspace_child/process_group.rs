@@ -119,7 +119,12 @@ fn members(group: libc::pid_t) -> io::Result<Vec<Member>> {
         }
         let stat = match std::fs::read(entry.path().join("stat")) {
             Ok(stat) => stat,
-            Err(error) if matches!(error.raw_os_error(), Some(libc::ENOENT | libc::ESRCH)) => {
+            Err(error)
+                if matches!(
+                    error.raw_os_error(),
+                    Some(libc::ENOENT | libc::ESRCH | libc::EACCES | libc::EPERM)
+                ) =>
+            {
                 continue
             }
             Err(error) => return Err(error),

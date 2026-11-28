@@ -55,7 +55,9 @@ describe("macOS Seatbelt child supervision", () => {
 
     expect(delegated?.program).toBe("/usr/bin/sandbox-exec")
     expect(delegated?.args).toContain(`-DEXECUTABLE=${canonicalProgram}`)
-    expect(delegated?.args.slice(-2)).toEqual(["--", canonicalProgram])
+    // Preserve symlink argv[0] for symlink-dispatched tools (Python venvs, volta/mise/corepack)
+    // while authorizing the canonical target via -DEXECUTABLE.
+    expect(delegated?.args.slice(-2)).toEqual(["--", join(pathDirectory, "git")])
   })
 })
 

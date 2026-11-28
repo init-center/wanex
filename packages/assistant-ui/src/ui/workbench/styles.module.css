@@ -9,6 +9,9 @@
 :global([data-motion="reduce"]) .panel { transition-property: none; }
 @media (prefers-reduced-motion: reduce) { .panel { transition-property: none; } }
 .header { flex: none; display: flex; align-items: center; gap: 2px; height: 52px; padding: 0 8px 0 6px; }
+html[data-window-chrome="integrated-macos"] .header, html[data-window-chrome="integrated-windows"] .header { -webkit-app-region: drag; user-select: none; }
+html[data-window-chrome="integrated-windows"] .header { padding-right: 144px; }
+html[data-window-chrome="integrated-macos"] .header button, html[data-window-chrome="integrated-macos"] .tabs, html[data-window-chrome="integrated-windows"] .header button, html[data-window-chrome="integrated-windows"] .tabs { -webkit-app-region: no-drag; }
 .header > button { flex: none; width: 32px; height: 32px; margin-inline-start: auto; }
 .tabs { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; gap: 1px; padding: 0 2px; overflow-x: auto; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }

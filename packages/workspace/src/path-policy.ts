@@ -98,7 +98,7 @@ export function normalizeWorkspaceRelativePath(path: string): string {
   if (
     portable.startsWith("/") ||
     portable.startsWith("//") ||
-    /^[A-Za-z]:\//u.test(portable) ||
+    /^[A-Za-z]:/u.test(portable) ||
     isAbsolute(path)
   ) {
     throw workspacePathEscape(path)

@@ -380,7 +380,11 @@ describe("Assistant Host MCP product acceptance", () => {
     });
     expect(credentialStore.refs()).toHaveLength(1);
     const credentialRef = credentialStore.refs()[0]!;
-    expect(await readFile(join(storeDir, "state.db"))).not.toContain(mcpSecret);
+    const stateBytes = Buffer.concat([
+      await readFile(join(storeDir, "state.db")),
+      await readFile(join(storeDir, "state.db-wal")).catch(() => Buffer.alloc(0)),
+    ]);
+    expect(stateBytes.includes(mcpSecret)).toBe(false);
 
     apps.pop();
     await app.close();

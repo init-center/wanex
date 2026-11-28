@@ -89,7 +89,7 @@ export class NativeExecutionFileSystem implements ExecutionFileSystem {
 
   async canonicalize(path: string): Promise<string> {
     this.#assertOpen();
-    const root = await this.#authorize(path, "read", true);
+    const { root } = await this.#authorize(path, "read", true);
     const canonical = await realpath(resolve(path));
     if (!contained(root.path, canonical)) throw accessDenied(path);
     return canonical;
@@ -165,6 +165,9 @@ export class NativeExecutionFileSystem implements ExecutionFileSystem {
       if (!destinationMetadata.isFile()) {
         throw new Error("execution filesystem copy destination is not a regular file");
       }
+    } else if (options.overwrite === true) {
+      // Overwriting a non-existent destination creates a new file and must authorize "create".
+      await this.#authorize(destination, "create", false);
     }
     const exclusive = destinationMetadata === null ? constants.COPYFILE_EXCL : 0;
     if (options.clone === true) {
@@ -189,7 +192,7 @@ export class NativeExecutionFileSystem implements ExecutionFileSystem {
     const target = resolve(path);
     // One descriptor pins replacements; the two metadata checks detect ordinary
     // concurrent in-place writes. This is detection, not an external-writer lock.
-    const handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     try {
       const before = await handle.stat({ bigint: true });
       if (!before.isFile()) throw new Error("execution filesystem path is not a file");
@@ -240,7 +243,7 @@ export class NativeExecutionFileSystem implements ExecutionFileSystem {
     if (options.offset >= metadata.size || options.length === 0)
       return new Uint8Array();
     const length = Math.min(options.length, metadata.size - options.offset);
-    const handle = await open(target, "r");
+    const handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     try {
       const buffer = Buffer.alloc(length);
       const result = await handle.read(buffer, 0, length, options.offset);
@@ -282,11 +285,11 @@ export class NativeExecutionFileSystem implements ExecutionFileSystem {
     options: { readonly recursive?: boolean } = {},
   ): Promise<void> {
     this.#assertOpen();
-    const root = await this.#authorize(path, "remove", false);
-    if (resolve(path) === root.path) {
+    const { root, projected } = await this.#authorize(path, "remove", false);
+    if (samePath(projected, root.path)) {
       throw new Error("execution filesystem cannot remove an admitted root");
     }
-    await rm(resolve(path), {
+    await rm(projected, {
       recursive: options.recursive ?? false,
       force: false,
     });
@@ -296,7 +299,7 @@ export class NativeExecutionFileSystem implements ExecutionFileSystem {
     input: string,
     effect: ExecutionFileEffect,
     requireTarget: boolean,
-  ): Promise<NativeFileSystemRoot> {
+  ): Promise<{ readonly root: NativeFileSystemRoot; readonly projected: string }> {
     if (!isAbsolute(input) || input.includes("\0")) throw accessDenied(input);
     const target = resolve(input);
     let current = target;
@@ -319,7 +322,7 @@ export class NativeExecutionFileSystem implements ExecutionFileSystem {
             },
           );
         }
-        return root;
+        return { root, projected };
       } catch (error) {
         if (!missing(error)) throw error;
       }
@@ -328,6 +331,17 @@ export class NativeExecutionFileSystem implements ExecutionFileSystem {
       current = parent;
     }
   }
+}
+
+const CASE_INSENSITIVE_PLATFORM =
+  process.platform === "win32" || process.platform === "darwin";
+
+function normalizeForComparison(path: string): string {
+  return CASE_INSENSITIVE_PLATFORM ? path.toLowerCase() : path;
+}
+
+function samePath(left: string, right: string): boolean {
+  return normalizeForComparison(left) === normalizeForComparison(right);
 }
 
 function validateReadRange(options: {
@@ -347,8 +361,10 @@ function validateReadRange(options: {
 }
 
 function contained(root: string, target: string): boolean {
-  if (root === target) return true;
-  const path = relative(root, target);
+  const normalizedRoot = normalizeForComparison(root);
+  const normalizedTarget = normalizeForComparison(target);
+  if (normalizedRoot === normalizedTarget) return true;
+  const path = relative(normalizedRoot, normalizedTarget);
   return (
     path.length > 0 &&
     path !== ".." &&

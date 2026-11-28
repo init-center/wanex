@@ -176,8 +176,11 @@ describe("@wanex/runtime", () => {
           assistantText: "resolved"
         })
       expect(observedAuthorizations).toEqual([`Bearer ${secretValue}`])
-      expect((await readFile(join(storeDir, "state.db"))).includes(secretValue))
-        .toBe(false)
+      const stateBytes = Buffer.concat([
+        await readFile(join(storeDir, "state.db")),
+        await readFile(join(storeDir, "state.db-wal")).catch(() => Buffer.alloc(0)),
+      ])
+      expect(stateBytes.includes(secretValue)).toBe(false)
     } finally {
       await runtime.dispose()
     }

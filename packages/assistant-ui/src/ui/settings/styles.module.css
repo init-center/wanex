@@ -1,7 +1,8 @@
 /* Settings is a page: section navigation on the left, one section at a time on the right. */
 .settings-page { position: absolute; inset: var(--frame-gap) var(--frame-gap) var(--frame-gap) 0; z-index: 70; min-height: 0; display: grid; grid-template-columns: var(--size-sidebar) minmax(0, 1fr); grid-template-rows: var(--size-topbar) minmax(0, 1fr); isolation: isolate; overflow: hidden; color: var(--color-text); background: var(--color-canvas); transition: grid-template-columns var(--dur-layout) var(--spring-soft), padding-left var(--dur-layout) var(--spring-soft); }
 .settings-page::after { content: ""; grid-column: 2; grid-row: 1 / -1; z-index: -1; border-radius: var(--r-lg); background: var(--color-sheet); box-shadow: 0 0 0 1px var(--color-line); }
-.settings-topbar { position: relative; grid-column: 2; grid-row: 1; display: flex; align-items: center; gap: 8px; padding: 0 20px; -webkit-app-region: drag; user-select: none; transition: padding-left var(--dur-layout) var(--spring-soft); }
+.settings-topbar { position: relative; grid-column: 2; grid-row: 1; display: flex; align-items: center; gap: 8px; padding: 0 20px; transition: padding-left var(--dur-layout) var(--spring-soft); }
+html[data-window-chrome="integrated-macos"] .settings-topbar, html[data-window-chrome="integrated-windows"] .settings-topbar { -webkit-app-region: drag; user-select: none; }
 .settings-topbar h1 { margin: 0; font-size: var(--fs-body); line-height: var(--lh-body); font-weight: 500; }
 .settings-topbar > button { display: none; }
 .settings-nav-toggle { position: absolute; right: 12px; top: 10px; z-index: 1; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--r-full); color: var(--color-text-secondary); background: transparent; cursor: pointer; }
@@ -11,13 +12,11 @@
   .settings-nav { transition: opacity var(--dur-fast) var(--ease-out), padding-inline var(--dur-layout) var(--spring-soft), visibility 0s linear; }
   .settings-page[data-ui-settings-navigation="closed"] .settings-nav { opacity: 0; visibility: hidden; pointer-events: none; overflow: hidden; padding-inline: 0; transition: opacity var(--dur-fast) var(--ease-out), padding-inline var(--dur-layout) var(--spring-soft), visibility 0s linear var(--dur-layout); }
 }
-.settings-page[data-ui-settings-navigation="closed"] .settings-topbar { padding-left: 76px; }
 html[data-window-chrome="integrated-macos"] .settings-page[data-ui-settings-navigation="closed"] .settings-topbar { padding-left: 84px; }
 .settings-page[data-ui-settings-navigation="closed"] .settings-topbar > button { display: inline-grid; }
 .settings-scrim { position: absolute; inset: calc(-1 * var(--frame-gap)); z-index: 1; padding: 0; border: 0; background: var(--color-backdrop); cursor: pointer; }
 html[data-window-chrome="integrated-macos"] .settings-nav::before, html[data-window-chrome="integrated-windows"] .settings-nav::before { content: ""; position: absolute; inset: 0 0 auto; height: 44px; -webkit-app-region: drag; }
 html[data-window-chrome="integrated-windows"] .settings-topbar { padding-right: 148px; }
-html[data-window-chrome="integrated-windows"] .settings-nav-toggle { right: 148px; }
 .settings-page button { -webkit-app-region: no-drag; }
 
 .settings-nav { position: relative; grid-column: 1; grid-row: 1 / -1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 2px; padding: 52px 8px 4px 12px; overflow-y: auto; background: var(--color-sidebar); border-right: 0; }
@@ -81,7 +80,6 @@ html[data-window-chrome="integrated-macos"] .settings-nav { padding-top: 52px; }
 @media (max-width: 860px) {
   .settings-page, .settings-page[data-ui-settings-navigation="closed"] { inset: var(--frame-gap); padding-left: 0; grid-template-columns: minmax(0, 1fr); }
   .settings-page::after, .settings-topbar, .settings-content { grid-column: 1; }
-  .settings-topbar, .settings-page[data-ui-settings-navigation="closed"] .settings-topbar { padding-left: 76px; }
   html[data-window-chrome="integrated-macos"] .settings-topbar, html[data-window-chrome="integrated-macos"] .settings-page[data-ui-settings-navigation="closed"] .settings-topbar { padding-left: 84px; }
   .settings-topbar > button { display: inline-grid; }
   .settings-nav { position: fixed; inset: 0 auto 0 0; z-index: 2; width: min(var(--sidebar-w), 86vw); border-radius: 0 var(--r-lg) var(--r-lg) 0; transform: translateX(-105%); visibility: hidden; transition: transform var(--dur-layout) var(--spring-soft), visibility 0s linear var(--dur-layout); }

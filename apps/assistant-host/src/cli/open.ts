@@ -77,8 +77,8 @@ export function createLocalBrowserOpenCommand(input: {
       }
     case "win32":
       return {
-        command: "cmd",
-        args: ["/c", "start", "", url]
+        command: "rundll32.exe",
+        args: ["url.dll,FileProtocolHandler", url]
       }
     default:
       return {

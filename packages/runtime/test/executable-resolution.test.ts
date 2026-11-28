@@ -59,6 +59,7 @@ describe("Phase 2116: cross-platform executable resolution and Windows PTY parit
     ].join("\r\n");
 
     expect(parseWindowsNodeCmdShim(pnpmShim, "C:\\repo\\node_modules\\.bin")).toEqual({
+      nodeHint: "C:\\repo\\node_modules\\.bin\\node.exe",
       scriptPath: "C:\\repo\\node_modules\\vitest\\vitest.mjs",
     });
 
@@ -133,5 +134,76 @@ describe("Phase 2116: cross-platform executable resolution and Windows PTY parit
     expect(shimResult.program).toBe(fakeNode);
     expect(shimResult.args[0]?.replaceAll("\\", "/")).toBe(fakeScript.replaceAll("\\", "/"));
     expect(shimResult.args.slice(1)).toEqual(["run", "a.test.ts"]);
+  });
+
+  it("parses real cmd-shim endLocal prefix, npm.cmd FOR/IF blocks, dotted executable names, and blocks non-binary PATHEXT scripts", async () => {
+    const realCmdShim = [
+      "@ECHO off",
+      "GOTO start",
+      ":find_dp0",
+      "SET dp0=%~dp0",
+      "EXIT /b",
+      ":start",
+      "SETLOCAL",
+      "CALL :find_dp0",
+      'IF EXIST "%dp0%\\node.exe" (',
+      '  SET "_prog=%dp0%\\node.exe"',
+      ") ELSE (",
+      '  SET "_prog=node"',
+      ")",
+      'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\..\\eslint\\bin\\eslint.js" %*',
+    ].join("\r\n");
+    expect(parseWindowsNodeCmdShim(realCmdShim, "C:\\repo\\node_modules\\.bin")).toEqual({
+      nodeHint: "C:\\repo\\node_modules\\.bin\\node.exe",
+      scriptPath: "C:\\repo\\node_modules\\eslint\\bin\\eslint.js",
+    });
+
+    const realNpmCmd = [
+      "@ECHO OFF",
+      "SETLOCAL",
+      'SET "NODE_EXE=%~dp0\\node.exe"',
+      'IF NOT EXIST "%NODE_EXE%" (',
+      '  SET "NODE_EXE=node"',
+      ")",
+      'SET "NPM_CLI_JS=%~dp0\\node_modules\\npm\\bin\\npm-cli.js"',
+      'FOR /F "delims=" %%F IN (\'CALL "%NODE_EXE%" "%NPM_CLI_JS%" prefix -g\') DO (',
+      '  SET "NPM_PREFIX_NPM_CLI_JS=%%F\\node_modules\\npm\\bin\\npm-cli.js"',
+      ")",
+      'IF EXIST "%NPM_PREFIX_NPM_CLI_JS%" (',
+      '  SET "NPM_CLI_JS=%NPM_PREFIX_NPM_CLI_JS%"',
+      ")",
+      '"%NODE_EXE%" "%NPM_CLI_JS%" %*',
+    ].join("\r\n");
+    expect(parseWindowsNodeCmdShim(realNpmCmd, "C:\\Program Files\\nodejs")).toEqual({
+      nodeHint: "C:\\Program Files\\nodejs\\node.exe",
+      scriptPath: "C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js",
+    });
+
+    const dir = await makeTempDir();
+    const binDir = join(dir, "bin");
+    await mkdir(binDir, { recursive: true });
+    const fakePython = join(binDir, "python3.12.exe");
+    const fakePs1 = join(binDir, "tool.ps1");
+    await writeFile(fakePython, "fake-python", "utf8");
+    await writeFile(fakePs1, "Write-Host hi\n", "utf8");
+
+    const dottedResult = await resolveWindowsExecutableForSpawn({
+      program: "python3.12",
+      args: ["--version"],
+      cwd: dir,
+      environment: { PATH: binDir, PATHEXT: ".EXE;.CMD" },
+      platform: "win32",
+    });
+    expect(dottedResult).toEqual({ program: fakePython, args: ["--version"] });
+
+    // Non-binary PATHEXT entries (.PS1/.JS) must never be passed directly as CreateProcess targets.
+    const ps1Result = await resolveWindowsExecutableForSpawn({
+      program: "tool",
+      args: [],
+      cwd: dir,
+      environment: { PATH: binDir, PATHEXT: ".PS1;.EXE" },
+      platform: "win32",
+    });
+    expect(ps1Result).toEqual({ program: "tool", args: [] });
   });
 });

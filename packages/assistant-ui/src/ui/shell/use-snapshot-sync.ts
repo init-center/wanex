@@ -105,6 +105,7 @@ export function useSnapshotSync(
           if (mounted) {
             setSnapshotError(errorMessage(reason));
             setSnapshotErrorIsFallback(!(reason instanceof Error));
+            setStreamState("unavailable");
             finishRetry();
           }
           return;

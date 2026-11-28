@@ -29,6 +29,11 @@ fn opens_baseline_idempotently_and_reports_doctor_status() {
         .iter()
         .any(|check| check.name == "sqlite.quick_check" && check.state == DoctorCheckState::Ok));
     assert!(report.checks.iter().any(|check| {
+        check.name == "sqlite.journal_mode"
+            && check.state == DoctorCheckState::Ok
+            && check.message.eq_ignore_ascii_case("wal")
+    }));
+    assert!(report.checks.iter().any(|check| {
         check.name == "sqlite.busy_timeout_ms"
             && check.state == DoctorCheckState::Ok
             && check.message == "5000"

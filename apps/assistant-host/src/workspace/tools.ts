@@ -833,7 +833,7 @@ export function workspaceTools(options: {
   return guarded;
 }
 
-const unrestrictedCommandPolicy: WorkspaceProgramPolicy = {
+export const unrestrictedCommandPolicy: WorkspaceProgramPolicy = {
   snapshot: () => ({ kind: "unrestricted" }),
   authorize: ({ program }) =>
     /^[^\u0000-\u001f\u007f]{1,64}$/u.test(program)

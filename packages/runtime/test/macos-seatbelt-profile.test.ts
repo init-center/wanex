@@ -54,9 +54,29 @@ describe("macOS Seatbelt profile projection", () => {
     )
     expect(result.profile).not.toContain('(allow network-outbound)\n(allow network-inbound)')
     expect(result.profile).not.toContain('(allow file-write* (subpath "/tmp"))')
+    expect(result.profile).not.toContain('^/dev/ttys[0-9]+$')
     // Effects from distinct roots must never combine into mode authority.
     expect(result.profile).not.toContain("(allow file-write-mode")
     expect(result.profile).not.toContain("(allow file-write-xattr")
+  })
+
+  it("scopes writable temp directory via SANDBOX_TEMP_DIR when tempDir is provided", () => {
+    const result = projectMacosSeatbeltProfile({
+      policy: policy({
+        roots: [{ id: "workspace", effects: ["read", "write", "create", "remove"] }]
+      }),
+      roots: [{ id: "workspace", path: "/private/var/folders/wanex" }],
+      cwd: "/private/var/folders/wanex",
+      program: "/bin/sh",
+      args: [],
+      pathDirectories: ["/bin"],
+      tempDir: "/private/var/folders/wanex-tmp"
+    })
+    expect(result.definitions).toContainEqual({
+      name: "TEMP_DIR",
+      path: "/private/var/folders/wanex-tmp"
+    })
+    expect(result.profile).toContain('(subpath (param "TEMP_DIR"))')
   })
 
   it("adds unrestricted network only when policy requests it", () => {

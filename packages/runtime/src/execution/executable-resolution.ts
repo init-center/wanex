@@ -1,9 +1,10 @@
 import { constants } from "node:fs";
 import { access, readFile, stat } from "node:fs/promises";
-import { dirname, extname, isAbsolute, join, resolve } from "node:path";
+import { dirname, extname, isAbsolute, join, resolve, win32 } from "node:path";
 
 const MAX_SHIM_BYTES = 16 * 1024;
 const WINDOWS_DEFAULT_PATHEXT = [".EXE", ".COM", ".CMD", ".BAT"] as const;
+const WINDOWS_DIRECT_BINARY_EXTENSIONS = new Set([".exe", ".com"]);
 const NODE_SCRIPT_EXTENSIONS = new Set([".js", ".mjs", ".cjs"]);
 
 export interface ResolvedExecutableSpawn {
@@ -27,20 +28,49 @@ export function parseWindowsNodeCmdShim(
 
   for (const rawLine of content.split(/\r?\n/u)) {
     const line = rawLine.trim();
-    if (line.length === 0 || line.startsWith("@echo") || line.startsWith("::") || /^REM\b/iu.test(line)) {
+    if (
+      line.length === 0 ||
+      line.startsWith("@echo") ||
+      line.startsWith("::") ||
+      /^REM\b/iu.test(line)
+    ) {
+      continue;
+    }
+    // Skip dynamic FOR/IF blocks (such as npm.cmd's `FOR /F ... DO (SET "NPM_PREFIX_NPM_CLI_JS=%%F\...")`)
+    // so static shim defaults (e.g. `SET "NPM_CLI_JS=%~dp0\node_modules\npm\bin\npm-cli.js"`) are not
+    // overwritten by runtime-only batch loop variables.
+    if (/^(?:FOR|IF)\b/iu.test(line)) {
       continue;
     }
     const setMatch = /^SET\s+"?([A-Za-z_][A-Za-z0-9_]*)=(.*?)"?$/iu.exec(line);
     if (setMatch !== null) {
       const name = setMatch[1]!.toUpperCase();
       const rawValue = setMatch[2]!.trim().replace(/^"|"$/gu, "");
-      vars.set(name, expandShimBaseDir(rawValue, normalizedShimDir));
+      if (rawValue.includes("%%")) continue;
+      const expanded = expandShimVariables(rawValue, normalizedShimDir, vars);
+      if (expanded === null) continue;
+      const existing = vars.get(name);
+      if (
+        existing !== undefined &&
+        (existing.includes("\\") || existing.includes("/")) &&
+        !expanded.includes("\\") &&
+        !expanded.includes("/")
+      ) {
+        continue;
+      }
+      vars.set(name, expanded);
     }
   }
 
   for (const rawLine of content.split(/\r?\n/u)) {
-    const line = rawLine.trim();
+    let line = rawLine.trim();
     if (!/(?:%\*|"%\*")\s*$/u.test(line)) continue;
+    // Strip standard npm/pnpm/yarn `cmd-shim` trailer prefix:
+    // `endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\...\cli.js" %*`
+    const cmdShimPrefix = /^endLocal\s*&\s*goto\s+#_undefined_#[^&]*&\s*/iu;
+    if (cmdShimPrefix.test(line)) {
+      line = line.replace(cmdShimPrefix, "").trim();
+    }
     const match =
       /^"?([^"\s]+(?:\s[^"]+)*?)"?\s+"([^"]+)"\s+%?\*"?$/u.exec(line) ??
       /^"([^"]+)"\s+"([^"]+)"\s+%\*$/u.exec(line);
@@ -54,13 +84,15 @@ export function parseWindowsNodeCmdShim(
     const expandedTarget = expandShimVariables(targetToken, normalizedShimDir, vars);
     if (expandedTarget === null) continue;
     if (/[<>|&^%!\0\r\n]/u.test(expandedTarget)) continue;
-    const ext = extname(expandedTarget).toLowerCase();
+    const ext = win32.extname(expandedTarget).toLowerCase();
     if (!NODE_SCRIPT_EXTENSIONS.has(ext)) continue;
 
     const scriptPath = normalizeWindowsPath(expandedTarget, normalizedShimDir);
     const expandedRunner = expandShimVariables(runnerToken, normalizedShimDir, vars);
     const nodeHint =
-      expandedRunner !== null && /node\.exe$/iu.test(expandedRunner) && !/[<>|&^%!\0\r\n]/u.test(expandedRunner)
+      expandedRunner !== null &&
+      /node\.exe$/iu.test(expandedRunner) &&
+      !/[<>|&^%!\0\r\n]/u.test(expandedRunner)
         ? normalizeWindowsPath(expandedRunner, normalizedShimDir)
         : undefined;
     return nodeHint === undefined ? { scriptPath } : { nodeHint, scriptPath };
@@ -145,9 +177,13 @@ export async function resolveWindowsExecutableForSpawn(request: {
     return { program: request.program, args: request.args };
   }
 
-  const ext = extname(candidate).toLowerCase();
-  if (ext !== ".cmd" && ext !== ".bat") {
+  const ext = win32.extname(candidate).toLowerCase();
+  if (WINDOWS_DIRECT_BINARY_EXTENSIONS.has(ext)) {
     return { program: candidate, args: request.args };
+  }
+  if (ext !== ".cmd" && ext !== ".bat") {
+    // Do not hand non-PE script files (.ps1/.vbs/.js/.wsf) directly to CreateProcessW.
+    return { program: request.program, args: request.args };
   }
 
   let content: string;
@@ -161,13 +197,14 @@ export async function resolveWindowsExecutableForSpawn(request: {
     return { program: request.program, args: request.args };
   }
 
-  const parsed = parseWindowsNodeCmdShim(content, dirname(candidate));
+  const shimDir = dirname(candidate);
+  const parsed = parseWindowsNodeCmdShim(content, shimDir);
   if (parsed === null || !(await isExistingFile(parsed.scriptPath))) {
     return { program: request.program, args: request.args };
   }
 
   const nodeExecutable = await resolveWindowsNodeExecutable({
-    shimDir: dirname(candidate),
+    shimDir,
     ...(parsed.nodeHint === undefined ? {} : { nodeHint: parsed.nodeHint }),
     environment: request.environment,
     ...(request.fallbackNodeExecutable === undefined
@@ -225,11 +262,30 @@ async function locateWindowsCandidate(
           .map((item) => item.trim().toUpperCase())
           .filter((item) => item.startsWith("."))
       : [...WINDOWS_DEFAULT_PATHEXT];
-  const exts = [...new Set([...rawExts, ...WINDOWS_DEFAULT_PATHEXT])];
-  const hasExplicitExt = extname(program).length > 0;
+  // Only probe extensions CreateProcessW or our safe Node `.cmd`/`.bat` unwrapper can execute.
+  const exts = [
+    ...new Set(
+      [...rawExts, ...WINDOWS_DEFAULT_PATHEXT].filter(
+        (ext) =>
+          WINDOWS_DIRECT_BINARY_EXTENSIONS.has(ext.toLowerCase()) ||
+          ext === ".CMD" ||
+          ext === ".BAT",
+      ),
+    ),
+  ];
+  const programExt = win32.extname(program).toUpperCase();
+  const hasExplicitExt = programExt.length > 0 && exts.includes(programExt);
 
-  if (program.includes("/") || program.includes("\\") || isAbsolute(program)) {
-    const base = isAbsolute(program) ? program : resolve(cwd, program);
+  if (
+    program.includes("/") ||
+    program.includes("\\") ||
+    isAbsolute(program) ||
+    win32.isAbsolute(program)
+  ) {
+    const base =
+      isAbsolute(program) || win32.isAbsolute(program)
+        ? program
+        : resolve(cwd, program);
     return await probeWindowsBase(base, hasExplicitExt, exts);
   }
 
@@ -263,7 +319,11 @@ async function probeWindowsBase(
       if (await isExistingFile(candidate)) return candidate;
     }
   }
-  return (await isExistingFile(base)) ? base : undefined;
+  const directExt = extname(base).toLowerCase();
+  if (WINDOWS_DIRECT_BINARY_EXTENSIONS.has(directExt) && (await isExistingFile(base))) {
+    return base;
+  }
+  return undefined;
 }
 
 function splitWindowsPath(pathValue: string): string[] {

@@ -1,5 +1,5 @@
 import { installWorkbenchIpc } from "./workbench/ipc.js";
-import { isOwnedMainFrameWebContents } from "./ipc-guard.js";
+import { isOwnedMainFrameWebContents, type IpcSenderEvent } from "./ipc-guard.js";
 import { formatWanexDesktopError } from "./errors.js";
 import {
   DesktopAcceptanceRuntime,
@@ -16,7 +16,7 @@ import {
 import { installAttentionNotifications } from "./notifications/ipc.js";
 import { createDesktopNavigationStore } from "./assistant/navigation-store.js";
 import { performance } from "node:perf_hooks";
-import { join, parse } from "node:path";
+import { join } from "node:path";
 import { homedir } from "node:os";
 import { realpath } from "node:fs/promises";
 import {
@@ -134,6 +134,7 @@ import {
   readProofAssistantDiagnostics,
   removeProofProviders,
   requiredProofValue,
+  resolveDesktopFullAccessRoots,
   resolveDesktopSystemService,
   writeProofReceipt,
 } from "./main-bootstrap.js";
@@ -201,7 +202,7 @@ let removePowerMonitor: (() => void) | undefined;
 let trayController: DesktopTrayController | undefined;
 let nativeLocalization: ReturnType<typeof createDesktopNativeLocalization> | undefined;
 let window: BrowserWindow | undefined;
-let windowNavigation: WanexDesktopNavigationPolicy | undefined;
+let sessionNavigation: WanexDesktopNavigationPolicy = createWanexDesktopNavigationPolicy();
 let savedWindowState: DesktopWindowBounds | undefined;
 const persistWindowGeometry = acceptancePolicy === undefined && proofReceiptPath === undefined;
 let exitAllowed = false;
@@ -239,7 +240,8 @@ const lifecycle = createWanexDesktopOwnedLifecycle(async () => {
     removeQuickAskIpc = undefined;
     removeWorkbenchIpc = undefined;
     window = undefined;
-    windowNavigation = undefined;
+    rendererUrl = undefined;
+    sessionNavigation = createWanexDesktopNavigationPolicy();
     developmentRenderer = undefined;
     removeAttentionIpc = undefined;
     removeLocalizationIpc = undefined;
@@ -335,10 +337,14 @@ async function start(): Promise<void> {
       unregisterShortcut: (accelerator) => globalShortcut.unregister(accelerator),
       onSummon: (toggleIfFocused) => summonAssistantWindow(toggleIfFocused, "focus"),
       onQuickAsk: () => {
-        void quickAsk?.toggle();
+        void quickAsk?.toggle().catch((error: unknown) => {
+          console.error(formatWanexDesktopError(error));
+        });
       },
       onScreenshotAsk: () => {
-        void quickAsk?.openWithScreenshot();
+        void quickAsk?.openWithScreenshot().catch((error: unknown) => {
+          console.error(formatWanexDesktopError(error));
+        });
       },
       onNewConversation: () => summonAssistantWindow(false, "new"),
       onOpenSettings: () => summonAssistantWindow(false, "settings"),
@@ -356,7 +362,6 @@ async function start(): Promise<void> {
   );
   const createdWindow = createAssistantWindow(windowChrome);
   window = createdWindow.window;
-  windowNavigation = createdWindow.navigation;
   if (process.platform !== "darwin") {
     const handleNativeThemeUpdated = () => {
       trayController?.refreshIcon(createPlatformTrayIcon());
@@ -484,7 +489,7 @@ async function start(): Promise<void> {
     workspace: {
       hostId: LOCAL_WORKSPACE_HOST_ID,
       selectDirectory: selectWorkspaceDirectory,
-      fullAccessRoots: [parse(homedir()).root],
+      fullAccessRoots: resolveDesktopFullAccessRoots(),
       executionEnvironment: "platform-sandbox" as const,
       commandPrograms: [...DESKTOP_WORKSPACE_COMMAND_PROGRAMS],
       taskProfilePolicy: createDesktopWorkspaceTaskProfilePolicy({
@@ -567,7 +572,7 @@ async function start(): Promise<void> {
   removeLocalizationIpc = installDesktopLocalizationIpc({
     ipcMain,
     getWindow: () => window,
-    isReadAuthorized: (event) => isOwnedMainFrameWebContents(quickAsk?.getWebContents(), event),
+    isReadAuthorized: isOwnedSecondaryMainFrame,
     readState: () => requiredNativeLocalization().state,
     setDisplayLocale: (locale) => {
       const localization = requiredNativeLocalization();
@@ -619,6 +624,7 @@ async function start(): Promise<void> {
     ipcMain,
     owner: assistantLocations,
     getWindow: () => window,
+    isOpenExternalAuthorized: isOwnedSecondaryMainFrame,
     openExternalUrl: async (url) => {
       if (acceptance !== undefined) acceptance.recordExternal();
       else await shell.openExternal(url);
@@ -639,7 +645,7 @@ async function start(): Promise<void> {
   failurePhase = "renderer_navigation";
   developmentRenderer = await desktopDevelopment?.startRenderer(assistant.url);
   rendererUrl = developmentRenderer?.url ?? assistant.url;
-  windowNavigation.bindOwnedOrigin(rendererUrl);
+  sessionNavigation.bindOwnedOrigin(rendererUrl);
   removeWorkbenchIpc?.();
   removeWorkbenchIpc = installWorkbenchIpc(window, new URL(rendererUrl).origin, workbenchIpcOptions());
   cardPopouts?.closeAll();
@@ -653,7 +659,7 @@ async function start(): Promise<void> {
     createWindow: createCardPopoutWindowFactory({
       preloadDir: __dirname,
       getRendererUrl: () => rendererUrl,
-      getWindowNavigation: () => windowNavigation,
+      getWindowNavigation: () => sessionNavigation,
     }),
   });
   removeCardsIpc = installDesktopCardsIpc({
@@ -667,7 +673,7 @@ async function start(): Promise<void> {
     createOverlayWindow: createRegionCaptureOverlayWindowFactory({
       preloadDir: __dirname,
       getRendererUrl: () => rendererUrl,
-      getWindowNavigation: () => windowNavigation,
+      getWindowNavigation: () => sessionNavigation,
     }),
   });
   quickAsk?.dispose();
@@ -728,7 +734,7 @@ async function start(): Promise<void> {
     createWindow: createQuickAskWindowFactory({
       preloadDir: __dirname,
       getRendererUrl: () => rendererUrl,
-      getWindowNavigation: () => windowNavigation,
+      getWindowNavigation: () => sessionNavigation,
       getMainWindow: () => window,
       isLifecycleOpen: () => lifecycle.state === "open",
     }),
@@ -815,10 +821,11 @@ function presentAndDeliverToMainWindow(
     return;
   }
   if (rendererUrl === undefined) return;
-  const createdWindow = createAssistantWindow(resolveWanexDesktopWindowChrome(process.platform));
+  const createdWindow = createAssistantWindow(
+    resolveWanexDesktopWindowChrome(process.platform, nativeTheme.shouldUseDarkColors),
+  );
   window = createdWindow.window;
-  windowNavigation = createdWindow.navigation;
-  windowNavigation.bindOwnedOrigin(rendererUrl);
+  sessionNavigation.bindOwnedOrigin(rendererUrl);
   removeWorkbenchIpc?.();
   removeWorkbenchIpc = installWorkbenchIpc(window, new URL(rendererUrl).origin, workbenchIpcOptions());
   const targetWindow = window;
@@ -876,11 +883,29 @@ function installAppLifecycle(): void {
   }
 }
 
+function isOwnedDesktopWebContents(candidate: unknown): boolean {
+  if (candidate === undefined) return false;
+  if (window !== undefined && !window.isDestroyed() && candidate === window.webContents) {
+    return true;
+  }
+  if (candidate === quickAsk?.getWebContents()) return true;
+  if (candidate === regionCapture?.getWebContents()) return true;
+  return cardPopouts?.ownsWebContents(candidate) === true;
+}
+
+function isOwnedSecondaryMainFrame(event: IpcSenderEvent): boolean {
+  return (
+    isOwnedMainFrameWebContents(quickAsk?.getWebContents(), event) ||
+    isOwnedMainFrameWebContents(regionCapture?.getWebContents(), event) ||
+    (cardPopouts?.ownsWebContents(event.sender) === true &&
+      isOwnedMainFrameWebContents(event.sender, event))
+  );
+}
+
 function createAssistantWindow(chrome: WanexDesktopWindowChromePolicy): {
   readonly window: BrowserWindow;
-  readonly navigation: WanexDesktopNavigationPolicy;
 } {
-  const navigation = createWanexDesktopNavigationPolicy();
+  const navigation = sessionNavigation;
   const resolvedBounds = persistWindowGeometry
     ? resolveDesktopWindowBounds(
         savedWindowState,
@@ -1009,8 +1034,7 @@ function createAssistantWindow(chrome: WanexDesktopWindowChromePolicy): {
         (acceptancePolicy === undefined || acceptancePolicy.suite === "native") &&
         allowsDesktopPermission(navigation, {
           permission,
-          ownedContents:
-            contents === created.webContents || contents === quickAsk?.getWebContents(),
+          ownedContents: contents === created.webContents || isOwnedDesktopWebContents(contents),
           mainFrame: details.isMainFrame,
           documentUrl: contents.getURL(),
           requestingUrl: details.requestingUrl,
@@ -1040,8 +1064,7 @@ function createAssistantWindow(chrome: WanexDesktopWindowChromePolicy): {
       (acceptancePolicy === undefined || acceptancePolicy.suite === "native") &&
       allowsDesktopPermission(navigation, {
         permission,
-        ownedContents:
-          contents === created.webContents || contents === quickAsk?.getWebContents(),
+        ownedContents: contents === created.webContents || isOwnedDesktopWebContents(contents),
         mainFrame: details.isMainFrame,
         documentUrl: contents?.getURL() ?? "",
         requestingUrl: details.requestingUrl,
@@ -1059,11 +1082,10 @@ function createAssistantWindow(chrome: WanexDesktopWindowChromePolicy): {
     if (window === created) {
       cardPopouts?.closeAll();
       window = undefined;
-      windowNavigation = undefined;
     }
     trayController?.refreshMenu();
   });
-  return { window: created, navigation };
+  return { window: created };
 }
 
 function presentWindow(owner: BrowserWindow, focus = false): void {
@@ -1094,8 +1116,16 @@ function updateNativeMenu(): void {
     Menu.buildFromTemplate(
       requiredNativeLocalization().menuTemplate(process.platform, {
         onNewConversation: () => summonAssistantWindow(false, "new"),
-        onQuickAsk: () => { void quickAsk?.toggle(); },
-        onScreenshotAsk: () => { void quickAsk?.openWithScreenshot(); },
+        onQuickAsk: () => {
+          void quickAsk?.toggle().catch((error: unknown) => {
+            console.error(formatWanexDesktopError(error));
+          });
+        },
+        onScreenshotAsk: () => {
+          void quickAsk?.openWithScreenshot().catch((error: unknown) => {
+            console.error(formatWanexDesktopError(error));
+          });
+        },
         onOpenSettings: () => summonAssistantWindow(false, "settings"),
         onOpenShortcuts: () => summonAssistantWindow(false, "shortcuts"),
       }),

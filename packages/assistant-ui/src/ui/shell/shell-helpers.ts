@@ -59,6 +59,13 @@ export function isWorkflowActionType(type: Action["type"]): boolean {
 export function inFlightActionKey(action: Action): string {
   if (action.type === "read-group-folders") return `${action.type}:${action.input.conversationId}`;
   if (action.type === "mutate-queued-message") return `${action.type}:${action.input.itemId}`;
+  if (action.type === "remove-conversation-attachment") {
+    return `${action.type}:${action.input.resourceId}`;
+  }
+  if (action.type === "update-preferences") {
+    const keys = Object.keys(action.input.preferences).sort().join(",");
+    return `${action.type}:${keys}`;
+  }
   return action.type === "resolve-conversation-approval"
     ? `${action.type}:${action.input.approvalId}`
     : action.type;

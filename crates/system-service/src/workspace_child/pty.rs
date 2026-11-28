@@ -76,12 +76,15 @@ pub(super) fn run_terminal_child(start: &StartFrame) -> Result<()> {
         #[cfg(target_os = "linux")]
         let sandbox_hook = linux_sandbox
             .as_mut()
-            .map(|prepared| (prepared.ruleset_fd(), prepared.take_network_filter()));
+            .map(super::sandbox::linux::PreparedLinuxSandbox::take_child_hook);
         #[cfg(not(target_os = "linux"))]
         let sandbox_hook: Option<()> = None;
         let master = prepare_unix_terminal_command(&mut command, columns, rows, sandbox_hook)?;
-        let child = command.spawn().map_err(|_| {
-            SystemServiceError::Io(io::Error::other("workspace child terminal failed to spawn"))
+        let child = command.spawn().map_err(|error| {
+            SystemServiceError::Io(io::Error::new(
+                error.kind(),
+                format!("workspace child terminal failed to spawn: {error}"),
+            ))
         })?;
         (child, master)
     };
@@ -347,13 +350,13 @@ pub(super) fn run_terminal_child(start: &StartFrame) -> Result<()> {
 
     let mut startup: STARTUPINFOEXW = unsafe { std::mem::zeroed() };
     startup.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
-    // Explicitly set STARTF_USESTDHANDLES with INVALID_HANDLE_VALUE so Windows attaches
+    // Explicitly set STARTF_USESTDHANDLES with NULL handles so Windows attaches
     // the child's stdio to the pseudoconsole instead of copying the helper's redirected pipes.
     startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
     startup.StartupInfo.wShowWindow = SW_HIDE as u16;
-    startup.StartupInfo.hStdInput = INVALID_HANDLE_VALUE;
-    startup.StartupInfo.hStdOutput = INVALID_HANDLE_VALUE;
-    startup.StartupInfo.hStdError = INVALID_HANDLE_VALUE;
+    startup.StartupInfo.hStdInput = std::ptr::null_mut();
+    startup.StartupInfo.hStdOutput = std::ptr::null_mut();
+    startup.StartupInfo.hStdError = std::ptr::null_mut();
     startup.lpAttributeList = attr_list.ptr;
 
     let mut proc_info: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
@@ -389,14 +392,20 @@ pub(super) fn run_terminal_child(start: &StartFrame) -> Result<()> {
             )
         }
     };
+    let spawn_err = if created == 0 {
+        Some(io::Error::last_os_error())
+    } else {
+        None
+    };
     drop(attr_list);
     // Close our copies of the ConPTY slave pipe ends once the child process is attached
     // so output_file observes EOF cleanly when the pseudoconsole closes.
     drop(pty_in_read_guard);
     drop(pty_out_write_guard);
-    if created == 0 {
-        return Err(SystemServiceError::Io(io::Error::other(
-            "workspace child terminal failed to spawn",
+    if let Some(error) = spawn_err {
+        return Err(SystemServiceError::Io(io::Error::new(
+            error.kind(),
+            format!("workspace child terminal failed to spawn: {error}"),
         )));
     }
 
@@ -456,10 +465,7 @@ fn prepare_unix_terminal_command(
     command: &mut std::process::Command,
     columns: u16,
     rows: u16,
-    #[cfg(target_os = "linux")] sandbox_hook: Option<(
-        std::os::fd::RawFd,
-        Option<Vec<libc::sock_filter>>,
-    )>,
+    #[cfg(target_os = "linux")] sandbox_hook: Option<super::sandbox::linux::LinuxChildSandboxHook>,
     #[cfg(not(target_os = "linux"))] _sandbox_hook: Option<()>,
 ) -> Result<std::fs::File> {
     use crate::SystemServiceError;
@@ -487,6 +493,11 @@ fn prepare_unix_terminal_command(
     if result != 0 {
         return Err(SystemServiceError::Io(io::Error::last_os_error()));
     }
+    // Prevent leaking the PTY master (and temporary slave handle) across execve.
+    unsafe {
+        libc::fcntl(master, libc::F_SETFD, libc::FD_CLOEXEC);
+        libc::fcntl(slave, libc::F_SETFD, libc::FD_CLOEXEC);
+    }
 
     let master_file = unsafe { std::fs::File::from_raw_fd(master) };
     let slave_file = unsafe { std::fs::File::from_raw_fd(slave) };
@@ -509,8 +520,8 @@ fn prepare_unix_terminal_command(
                 return Err(io::Error::last_os_error());
             }
             #[cfg(target_os = "linux")]
-            if let Some((ruleset_fd, ref filter)) = sandbox_hook {
-                super::sandbox::linux::apply_in_child(ruleset_fd, filter.as_deref())?;
+            if let Some(ref hook) = sandbox_hook {
+                super::sandbox::linux::apply_in_child(hook)?;
             }
             Ok(())
         });
@@ -550,7 +561,7 @@ fn run_terminal_child_loop(
     output: &mut impl Write,
     start: &StartFrame,
 ) -> Result<()> {
-    let mut output_state = OutputState::new(start.stdout_limit_bytes)?;
+    let mut output_state = OutputState::new_streaming(start.stdout_limit_bytes)?;
     let mut output_closed = false;
     let mut tracker = TerminationTracker::new(start);
 
@@ -560,7 +571,9 @@ fn run_terminal_child_loop(
             master.close_on_exit();
         }
         if ready {
-            master.close_on_exit();
+            if !members_alive {
+                master.close_on_exit();
+            }
             write_json(
                 output,
                 &InteractiveTerminalFrame {
@@ -579,6 +592,9 @@ fn run_terminal_child_loop(
                     output_truncated: output_state.truncated(),
                 },
             )?;
+            // Release job/process ownership before closing master so ClosePseudoConsole
+            // cannot deadlock against surviving children after final_deadline_reached.
+            drop(ownership);
             drop(master);
             return Ok(());
         }
@@ -598,16 +614,17 @@ fn run_terminal_child_loop(
                     continue;
                 }
                 if frame.command == "terminate"
-                    && tracker.termination.is_none()
                     && matches!(frame.reason.as_deref(), Some("cancelled" | "timed_out"))
                     && frame.data_base64.is_none()
                     && frame.columns.is_none()
                     && frame.rows.is_none()
                 {
-                    tracker.termination = Some(match frame.reason.as_deref() {
-                        Some("timed_out") => TerminationRequest::TimedOut,
-                        _ => TerminationRequest::Cancelled,
-                    });
+                    if tracker.termination.is_none() {
+                        tracker.termination = Some(match frame.reason.as_deref() {
+                            Some("timed_out") => TerminationRequest::TimedOut,
+                            _ => TerminationRequest::Cancelled,
+                        });
+                    }
                 } else if frame.command == "stdin"
                     && frame.reason.is_none()
                     && frame.data_base64.is_some()

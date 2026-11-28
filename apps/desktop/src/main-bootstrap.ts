@@ -1,4 +1,6 @@
-import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, parse, win32 } from "node:path";
 import { readFile, writeFile } from "node:fs/promises";
 import type { AssistantWebApp, LocalStorageConfig } from "@wanex/assistant-host";
 import { localSecretNamespace } from "@wanex/assistant-host";
@@ -9,6 +11,31 @@ import {
   resolveWanexDesktopCredentialArtifact,
   WANEX_DESKTOP_CREDENTIAL_ARTIFACT_FILE,
 } from "./credential-artifact.js";
+
+export function resolveDesktopFullAccessRoots(options?: {
+  readonly platform?: NodeJS.Platform;
+  readonly homeDir?: string;
+  readonly exists?: (candidatePath: string) => boolean;
+}): readonly string[] {
+  const platform = options?.platform ?? process.platform;
+  const homeDir = options?.homeDir ?? homedir();
+  const homeRoot = platform === "win32" ? win32.parse(homeDir).root : parse(homeDir).root;
+  if (platform !== "win32") return [homeRoot];
+  const probe = options?.exists ?? existsSync;
+  const roots: string[] = [];
+  for (let code = 65; code <= 90; code += 1) {
+    const drive = `${String.fromCharCode(code)}:\\`;
+    try {
+      if (probe(drive)) roots.push(drive);
+    } catch {
+      // Skip inaccessible drive roots.
+    }
+  }
+  if (homeRoot.length > 0 && !roots.some((root) => root.toLowerCase() === homeRoot.toLowerCase())) {
+    roots.unshift(homeRoot);
+  }
+  return roots;
+}
 
 export function desktopProofDiagnostic(operation: string, error?: unknown): void {
   if (error === undefined) {

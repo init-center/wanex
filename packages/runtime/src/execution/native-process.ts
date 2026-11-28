@@ -140,8 +140,24 @@ export class NativeExecutionProcess implements ExecutionProcess {
     if (this.strategy.kind === "supervised") {
       return await this.startWithSupervisor(request);
     }
+    const spawnEnv = {
+      ...this.launchEnvironment,
+      ...(request.environment ?? {}),
+    };
+    const resolved = await resolveWindowsExecutableForSpawn({
+      program: request.program,
+      args: [...(request.args ?? [])],
+      cwd: request.cwd,
+      environment: spawnEnv,
+      platform: this.platform,
+      fallbackNodeExecutable: process.execPath,
+    });
     const managed = new NativeManagedExecutionProcess({
-      request,
+      request: {
+        ...request,
+        program: resolved.program,
+        args: resolved.args,
+      },
       launchEnvironment: this.launchEnvironment,
       platform: this.platform,
       windowsTreeTerminator: this.windowsTreeTerminator,
@@ -426,14 +442,23 @@ export class NativeExecutionProcess implements ExecutionProcess {
     }
 
     const startedAt = Date.now();
+    const spawnEnv = {
+      ...this.launchEnvironment,
+      ...(request.environment ?? {}),
+    };
+    const resolved = await resolveWindowsExecutableForSpawn({
+      program: request.program,
+      args,
+      cwd: request.cwd,
+      environment: spawnEnv,
+      platform: this.platform,
+      fallbackNodeExecutable: process.execPath,
+    });
     let child: ChildProcessWithoutNullStreams;
     try {
-      child = spawn(request.program, args, {
+      child = spawn(resolved.program, [...resolved.args], {
         cwd: request.cwd,
-        env: {
-          ...this.launchEnvironment,
-          ...(request.environment ?? {}),
-        },
+        env: spawnEnv,
         detached: this.platform !== "win32",
         shell: false,
         windowsHide: true,
@@ -733,18 +758,18 @@ class SupervisedManagedExecutionProcess implements ManagedExecutionProcess {
       )
       .finally(() => this.#release());
     this.#abort = () => {
-      void this.terminate("cancelled");
+      void this.terminate("cancelled").catch(() => {});
     };
     options.request.signal?.addEventListener("abort", this.#abort, {
       once: true,
     });
     if (options.request.timeoutMs !== undefined) {
       this.#timeout = setTimeout(() => {
-        void this.terminate("timed_out");
+        void this.terminate("timed_out").catch(() => {});
       }, options.request.timeoutMs);
     }
     if (options.request.signal?.aborted === true)
-      void this.terminate("cancelled");
+      void this.terminate("cancelled").catch(() => {});
   }
 
   async write(input: string | Uint8Array): Promise<void> {
@@ -808,15 +833,16 @@ class SupervisedExecutionTerminalProcess implements ExecutionTerminalProcess {
       .then((evidence) => terminalResult(options.request, evidence, options.startedAt))
       .finally(() => this.#release());
     this.#abort = () => {
-      void this.terminate("cancelled");
+      void this.terminate("cancelled").catch(() => {});
     };
     options.request.signal?.addEventListener("abort", this.#abort, { once: true });
     if (options.request.timeoutMs !== undefined) {
       this.#timeout = setTimeout(() => {
-        void this.terminate("timed_out");
+        void this.terminate("timed_out").catch(() => {});
       }, options.request.timeoutMs);
     }
-    if (options.request.signal?.aborted === true) void this.terminate("cancelled");
+    if (options.request.signal?.aborted === true)
+      void this.terminate("cancelled").catch(() => {});
   }
 
   async write(input: string | Uint8Array): Promise<void> {

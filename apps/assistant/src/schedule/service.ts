@@ -94,7 +94,9 @@ export function createScheduleService(options: {
           page.definitions.map(async (definition) => ({
             definition,
             status: requireStatus(
-              await options.port!.readStatus(definition.scheduleId),
+              options.port!.readStatusForDefinition !== undefined
+                ? await options.port!.readStatusForDefinition(definition)
+                : await options.port!.readStatus(definition.scheduleId),
               definition.scheduleId,
             ),
           })),
@@ -129,7 +131,9 @@ export function createScheduleService(options: {
           kind: "assistant.schedule.found",
           definition,
           status: requireStatus(
-            await options.port.readStatus(scheduleId),
+            options.port.readStatusForDefinition !== undefined
+              ? await options.port.readStatusForDefinition(definition)
+              : await options.port.readStatus(scheduleId),
             scheduleId,
             definition.revision,
           ),

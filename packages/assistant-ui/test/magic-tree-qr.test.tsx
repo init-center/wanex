@@ -145,6 +145,13 @@ function createMockWebGl2(): {
   return { gl, deleteProgram, drawArraysInstanced };
 }
 
+async function flushGpuInit(): Promise<void> {
+  for (let i = 0; i < 3; i += 1) {
+    await vi.dynamicImportSettled();
+    await Promise.resolve();
+  }
+}
+
 describe("Phase 2074/2075: MagicTreeQr botanical geometry, 4-season palettes, rounded SVG, and GPU detection", () => {
   it("builds exact 1:1 QR dark/light courtyard parity across short and long URLs", () => {
     const payloads = [
@@ -280,6 +287,9 @@ describe("Phase 2074/2075: MagicTreeQr botanical geometry, 4-season palettes, ro
         />,
       );
     });
+    await act(async () => {
+      await flushGpuInit();
+    });
 
     const el = host.querySelector("[data-ui-magic-tree-qr]")!;
     expect(el.getAttribute("data-qr-backend")).toBe("webgpu");
@@ -322,6 +332,9 @@ describe("Phase 2074/2075: MagicTreeQr botanical geometry, 4-season palettes, ro
     await act(async () => {
       el.querySelector<HTMLButtonElement>("[data-ui-qr-toggle-classic]")!.click();
     });
+    await act(async () => {
+      await flushGpuInit();
+    });
     expect(el.getAttribute("data-qr-backend")).toBe("webgpu");
 
     await act(async () => {
@@ -353,6 +366,9 @@ describe("Phase 2074/2075: MagicTreeQr botanical geometry, 4-season palettes, ro
     root = createRoot(host);
     await act(async () => {
       root!.render(<MagicTreeQr text="https://t.me/wanex_bot?start=abc" label="TG QR" />);
+    });
+    await act(async () => {
+      await flushGpuInit();
     });
 
     const el = host.querySelector("[data-ui-magic-tree-qr]")!;
@@ -406,6 +422,9 @@ describe("Phase 2074/2075: MagicTreeQr botanical geometry, 4-season palettes, ro
           showControls={false}
         />,
       );
+    });
+    await act(async () => {
+      await flushGpuInit();
     });
 
     const el = host.querySelector("[data-ui-magic-tree-qr]")!;

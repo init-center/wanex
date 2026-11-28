@@ -7,6 +7,7 @@ import {
   resolveCpuMemoryConcurrency
 } from "./concurrency.mjs"
 import { runProcessStep } from "./process-step.mjs"
+import { ensureBrowserAssetsBuilt } from "./ensure-browser-assets.mjs"
 
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)))
 const defaultConcurrency = resolveTestConcurrency()
@@ -161,6 +162,10 @@ export async function runWorkspaceTests(options = {}) {
     env.WANEX_TEST_CONCURRENCY
   )
   const skipSystemServiceBuild = env.WANEX_SKIP_SYSTEM_SERVICE_BUILD === "1"
+
+  if (shard !== "runtime") {
+    await ensureBrowserAssetsBuilt({ env })
+  }
 
   for (const step of createWorkspaceTestSteps({
     shard,

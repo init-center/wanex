@@ -5,7 +5,8 @@ import {
   Devices,
   RefreshCw,
 } from "@wanex/assistant-ui/icons";
-import { EditorDialog, MagicTreeQr, Select, Switch, type MagicTreeQrLabels } from "@wanex/assistant-ui/client";
+import { EditorDialog, Select, Switch } from "@wanex/assistant-ui/client";
+import { MagicTreeQr, type MagicTreeQrLabels } from "@wanex/assistant-ui/magic-tree-qr";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {
   DesktopMobileAccessRendererBridge,

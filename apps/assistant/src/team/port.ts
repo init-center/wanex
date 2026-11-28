@@ -15,6 +15,9 @@ export interface TeamConversationPort {
   readConversationPage(
     request: ReadTeamConversationPageRequest,
   ): Promise<TeamConversationPageReadModel | null>;
+  readConversationSummary?(
+    conversationId: string,
+  ): Promise<TeamConversationSummary | null>;
   createConversation(request: CreateTeamConversationRequest): Promise<TeamConversationSummary>;
   renameConversation?(request: RenameTeamConversationRequest): Promise<TeamConversationSummary>;
   closeConversation(request: CloseTeamConversationRequest): Promise<TeamConversationSummary>;

@@ -322,10 +322,9 @@ async function recoveryCheckpoint(
     readonly calls: readonly ToolCallMessagePart[]
   }
 }> {
-  const [messages, invocations] = await Promise.all([
-    context.session.listMessages({ sessionId: execution.sessionId }),
-    context.session.listProviderInvocations({ turnId: execution.turnId })
-  ])
+  const invocations = await context.session.listProviderInvocations({
+    turnId: execution.turnId
+  })
   const latest = invocations.at(-1)
   if (latest === undefined) return { nextStep: 1 }
   if (latest.state === "failed_before_output" || latest.state === "interrupted" || latest.state === "output_ready") {
@@ -340,6 +339,9 @@ async function recoveryCheckpoint(
       `turn has no safe provider checkpoint: ${latest.state}`
     )
   }
+  const messages = await context.session.listMessages({
+    sessionId: execution.sessionId
+  })
   const assistant = messages.find(
     (message) => message.id === latest.assistantMessageId
   )

@@ -13,6 +13,7 @@ import { isProcessPart, type ResponsePart } from "./response-groups.js";
 import { ChildTasks } from "./child-tasks.js";
 import { ContextCompaction } from "./context-compaction.js";
 import { useAppTranslation } from "../../i18n/provider.js";
+import { useTransientAssistant } from "../shell/transient-stream-store.js";
 
 export function ConversationActivity({ childTasks = [], conversation, dispatch, parts: suppliedParts, process, showFeedback = true, preserveReading = false, terminalAfterAnswer = false, compactTerminal = false }: {
   readonly childTasks?: readonly import("@wanex/assistant").ConversationTask[];
@@ -27,10 +28,18 @@ export function ConversationActivity({ childTasks = [], conversation, dispatch, 
 }): ReactNode {
   const { t } = useAppTranslation("conversation");
   const showReasoning = useReasoningVisibility();
-  const parts = (suppliedParts ?? [
-    ...(conversation.operation?.transcript.rows.flatMap(row => row.parts) ?? []),
-    ...(conversation.transientAssistant?.parts.map((part, index) => ({ ...part, key: `stream:${index}` })) ?? []),
-  ]).filter(part => !(childTasks.length > 0 && part.type === "tool" && part.name === "agent_delegate" &&
+  const transientAssistant = useTransientAssistant(conversation, showFeedback);
+  const liveStreamParts =
+    showFeedback && transientAssistant !== undefined
+      ? transientAssistant.parts.map((part, index) => ({ ...part, key: `stream:${index}` }))
+      : [];
+  const baseParts =
+    suppliedParts ?? (conversation.operation?.transcript.rows.flatMap((row) => row.parts) ?? []);
+  const combinedParts =
+    liveStreamParts.length > 0 && !baseParts.some((part) => part.key.startsWith("stream:"))
+      ? [...baseParts, ...liveStreamParts]
+      : baseParts;
+  const parts = combinedParts.filter(part => !(childTasks.length > 0 && part.type === "tool" && part.name === "agent_delegate" &&
     (["running", "waiting", "succeeded"].includes(part.state) ||
       (part.state === "failed" && childTasks.some(task => task.state === "cancelled" || task.state === "stopping")))));
   const activeChildren = childTasks.some(task => ["queued", "running", "waiting", "stopping"].includes(task.state));
@@ -44,28 +53,28 @@ export function ConversationActivity({ childTasks = [], conversation, dispatch, 
     (part.type === "text" && part.outputPhase !== "commentary" && part.text.trim().length > 0));
   const timing = process ?? conversation.operation;
   const state = process?.state ?? conversation.state;
-  const streamParts = conversation.transientAssistant?.parts;
+  const streamParts = transientAssistant?.parts;
   const lastStreamPart = streamParts?.at(-1);
-  const streamedReasoning = showFeedback && state === "running" && conversation.transientAssistant?.phase === "reasoning" && lastStreamPart?.type === "reasoning";
+  const streamedReasoning = showFeedback && state === "running" && transientAssistant?.phase === "reasoning" && lastStreamPart?.type === "reasoning";
   const waitingTool = processParts.some(part => part.type === "tool" && part.state === "approval_required");
   const pendingTool = processParts.some(part => part.type === "tool" && (part.state === "approved" || part.state === "waiting"));
   const runningTool = processParts.some(part => part.type === "tool" && part.state === "running");
   const waitingQuestion = conversation.operation?.userInputs?.some(item => item.state === "pending") === true;
-  const reconnect = showFeedback && state === "running" ? conversation.transientAssistant?.reconnect : undefined;
+  const reconnect = showFeedback && state === "running" ? transientAssistant?.reconnect : undefined;
   const activityLabel = reconnect ? t("reconnecting", { count: reconnect.retryCount, max: reconnect.maxRetries }) : waitingQuestion && state === "waiting" ? t("waitingAnswer") : state === "cancel_requested" ? t("stopping")
     : activeChildren ? t("delegatingTasks")
     : state === "queued" ? t("queued")
     : state === "waiting" ? waitingTool || (conversation.operation?.approvals?.items.length ?? 0) > 0 ? t("waitingApproval") : t("waitingContinuation")
     : state === "running" ? waitingTool || (showFeedback && (conversation.operation?.approvals?.items.length ?? 0) > 0) ? t("waitingApproval")
       : runningTool ? t("executing") : pendingTool ? t("waitingContinuation") : streamedReasoning ? t("thinking")
-      : showFeedback && conversation.transientAssistant?.phase === "text" ? t("responding") : t("waitingResponse")
+      : showFeedback && transientAssistant?.phase === "text" ? t("responding") : t("waitingResponse")
     : undefined;
   const thinking = state === "running" && !waitingTool && !pendingTool && !runningTool && !(showFeedback && (conversation.operation?.approvals?.items.length ?? 0) > 0) && streamedReasoning;
   const activityKind = reconnect ? "reconnecting" : activeChildren && state !== "cancel_requested" ? "tools" : state === "waiting" || state === "queued" || state === "cancel_requested" || waitingTool || pendingTool ||
     (showFeedback && (conversation.operation?.approvals?.items.length ?? 0) > 0) ? "waiting"
     : runningTool ? "tools" : "model";
   const activeReasoningKey = thinking ? `stream:${streamParts!.length - 1}` : undefined;
-  const activeCommentaryKey = showFeedback && state === "running" && conversation.transientAssistant?.phase === "text" && lastStreamPart?.type === "text" && lastStreamPart.outputPhase === "commentary" ? `stream:${streamParts!.length - 1}` : undefined;
+  const activeCommentaryKey = showFeedback && state === "running" && transientAssistant?.phase === "text" && lastStreamPart?.type === "text" && lastStreamPart.outputPhase === "commentary" ? `stream:${streamParts!.length - 1}` : undefined;
   const hasActivity = childTasks.length > 0 || processParts.length > 0 || process?.finishedAt !== undefined ||
     (showFeedback && (conversation.operation?.finishedAt !== undefined ||
     conversation.state === "running" || conversation.state === "queued" ||

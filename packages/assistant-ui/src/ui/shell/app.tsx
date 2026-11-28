@@ -121,6 +121,7 @@ import type { DispatchAction, DispatchActionResult } from "../shared/action.js";
 import { cx } from "../cx.js";
 import { PortalContainerProvider } from "../primitives/portal.js";
 import { useSnapshotSync } from "./use-snapshot-sync.js";
+import { TransientStreamContext, useTransientAttemptId } from "./transient-stream-store.js";
 import {
   useAttachmentUpload,
   attachmentUploadMessageText,
@@ -268,6 +269,7 @@ function AppView({
   const bootstrapSnapshot = useRef(initialSnapshot).current;
   const {
     snapshot,
+    transientStreamStore,
     snapshotError: rawSnapshotError,
     snapshotErrorIsFallback,
     snapshotRetrying,
@@ -827,6 +829,104 @@ function AppView({
     observedConversation?.historyRows,
     speech,
   ]);
+  const dispatchRef = useRef<DispatchAction | undefined>(undefined);
+  const nextWarmSandboxSessions = useMemo(() => {
+    const current = warmSandboxClientRef.current === client ? warmSandboxSessions : [];
+    if (snapshot === undefined) {
+      return current.length === 0 && warmSandboxSessions.length === 0
+        ? warmSandboxSessions
+        : current;
+    }
+    const next = reconcileWarmSandboxSessions({
+      current,
+      snapshot,
+      teamSelected: snapshot.view.selection?.kind === "team",
+      nextSeq: () => {
+        warmSandboxSeqRef.current += 1;
+        return warmSandboxSeqRef.current;
+      },
+    });
+    return next.length === 0 && warmSandboxSessions.length === 0 ? warmSandboxSessions : next;
+  }, [client, snapshot, warmSandboxSessions]);
+  useEffect(() => {
+    warmSandboxClientRef.current = client;
+    if (nextWarmSandboxSessions !== warmSandboxSessions) {
+      setWarmSandboxSessions(nextWarmSandboxSessions);
+    }
+  }, [client, nextWarmSandboxSessions, warmSandboxSessions]);
+  const openWorkbenchFile = useMemo(
+    () =>
+      workspaceTools === undefined
+        ? undefined
+        : (request: { readonly relativePath: string; readonly folderName?: string }) => {
+            workbenchFileNonce.current += 1;
+            setShowContext(false);
+            setActionPanel(undefined);
+            resultReader.close();
+            setShowWorkbench(true);
+            setWorkbenchFileRequest({
+              ...request,
+              nonce: workbenchFileNonce.current,
+            });
+          },
+    [workspaceTools, resultReader.close],
+  );
+  const openResultReader = useCallback(
+    (key: string | undefined, entry?: Parameters<typeof resultReader.show>[1]) => {
+      setShowContext(false);
+      setActionPanel(undefined);
+      setShowWorkbench(true);
+      setToolPage(undefined);
+      resultReader.show(key, entry);
+    },
+    [resultReader.show],
+  );
+  const cardSessionId = snapshot?.conversation.sessionId;
+  const cardTeamSelected = snapshot?.view.selection?.kind === "team";
+  const cardConversationState = snapshot?.conversation.state;
+  const cardHistoryRows = snapshot?.conversation.historyRows;
+  const cardSubmittedKeys = useMemo(
+    () =>
+      extractSubmittedCardKeys(
+        (cardHistoryRows ?? []).flatMap((row) =>
+          row.role === "user"
+            ? row.parts.flatMap((part) => (part.type === "text" ? [part.text] : []))
+            : [],
+        ),
+      ),
+    [cardHistoryRows],
+  );
+  const cardSubmitBusy = pendingActionTypes.has("submit-conversation");
+  const cardInteractionValue = useMemo(
+    () => ({
+      ...(cardSessionId === undefined ? {} : { activeSessionId: cardSessionId }),
+      conversationBusy:
+        cardTeamSelected ||
+        cardSubmitBusy ||
+        (cardConversationState !== undefined &&
+          ["running", "queued", "waiting", "cancel_requested"].includes(cardConversationState)),
+      submittedCardKeys: cardSubmittedKeys,
+      submitCardMessage: async (text: string, targetSessionId: string) => {
+        if (cardTeamSelected || cardSessionId !== targetSessionId) return;
+        await dispatchRef.current?.({
+          type: "submit-conversation",
+          input: {
+            sessionId: targetSessionId,
+            text,
+          },
+        });
+      },
+    }),
+    [cardSessionId, cardTeamSelected, cardSubmitBusy, cardConversationState, cardSubmittedKeys],
+  );
+  const emptyTransientAttemptId = useTransientAttemptId(
+    snapshot?.conversation,
+    snapshot !== undefined &&
+      snapshot.conversation.historyRows.length === 0 &&
+      snapshot.conversation.state !== "running" &&
+      snapshot.conversation.state !== "queued",
+    transientStreamStore,
+  );
   if (snapshot === undefined) {
     return snapshotError === undefined ? (
       <InitialLoading />
@@ -842,21 +942,6 @@ function AppView({
   const state = snapshot.view;
   const conversation = snapshot.conversation;
   const teamSelected = state.selection?.kind === "team";
-  const nextWarmSandboxSessions = reconcileWarmSandboxSessions({
-    current: warmSandboxClientRef.current === client ? warmSandboxSessions : [],
-    snapshot,
-    teamSelected,
-    nextSeq: () => {
-      warmSandboxSeqRef.current += 1;
-      return warmSandboxSeqRef.current;
-    },
-  });
-  if (warmSandboxClientRef.current !== client) {
-    warmSandboxClientRef.current = client;
-  }
-  if (nextWarmSandboxSessions !== warmSandboxSessions) {
-    setWarmSandboxSessions(nextWarmSandboxSessions);
-  }
   const activeWarmSessionId =
     !teamSelected &&
     conversation.sessionId !== undefined &&
@@ -866,7 +951,7 @@ function AppView({
   const teamOwnsError = isTeamFailurePresented(snapshot, error);
   const conversationIsEmpty =
     conversation.historyRows.length === 0 &&
-    conversation.transientAssistant === undefined &&
+    emptyTransientAttemptId === undefined &&
     conversation.state !== "running" &&
     conversation.state !== "queued";
   const selectedViewIsEmpty = teamSelected
@@ -886,6 +971,7 @@ function AppView({
   async function dispatch(action: Action, clearDraftRevision?: number): Promise<boolean> {
     return (await dispatchResult(action, clearDraftRevision))?.ok === true;
   }
+  dispatchRef.current = dispatch;
 
   const dispatchResult: DispatchActionResult = (action, clearDraftRevision) => {
     // Library editors and pickers own their safe error and retry presentation.
@@ -2093,60 +2179,15 @@ function AppView({
     </div>
   );
 
-  const openWorkbenchFile =
-    workspaceTools === undefined
-      ? undefined
-      : (request: { readonly relativePath: string; readonly folderName?: string }) => {
-          workbenchFileNonce.current += 1;
-          setShowContext(false);
-          setActionPanel(undefined);
-          resultReader.close();
-          setShowWorkbench(true);
-          setWorkbenchFileRequest({
-            ...request,
-            nonce: workbenchFileNonce.current,
-          });
-        };
-
   return (
+    <TransientStreamContext.Provider value={transientStreamStore}>
     <MemoryRefreshContext.Provider value={memoryRefresh}>
     <ConversationScrollMemoryProvider value={scrollMemory}>
     <PortalContainerProvider value={shellElement}>
       <ReasoningVisibility value={rendererPreferences(snapshot)?.showReasoning !== false}>
       <WorkbenchFileContext.Provider value={openWorkbenchFile}>
-      <ResultReaderContext.Provider
-        value={(key, entry) => {
-          setShowContext(false);
-          setActionPanel(undefined);
-          setShowWorkbench(true); setToolPage(undefined); resultReader.show(key, entry);
-        }}
-      >
-      <CardInteractionContext.Provider
-        value={{
-          ...(conversation.sessionId === undefined ? {} : { activeSessionId: conversation.sessionId }),
-          conversationBusy:
-            teamSelected ||
-            pendingActionTypes.has("submit-conversation") ||
-            ["running", "queued", "waiting", "cancel_requested"].includes(conversation.state),
-          submittedCardKeys: extractSubmittedCardKeys(
-            conversation.historyRows.flatMap((row) =>
-              row.role === "user"
-                ? row.parts.flatMap((part) => (part.type === "text" ? [part.text] : []))
-                : [],
-            ),
-          ),
-          submitCardMessage: async (text, targetSessionId) => {
-            if (teamSelected || conversation.sessionId !== targetSessionId) return;
-            await dispatch({
-              type: "submit-conversation",
-              input: {
-                sessionId: targetSessionId,
-                text,
-              },
-            });
-          },
-        }}
-      >
+      <ResultReaderContext.Provider value={openResultReader}>
+      <CardInteractionContext.Provider value={cardInteractionValue}>
         <main
           ref={setShellElement}
           className={shellStyles["shell"]}
@@ -2745,6 +2786,7 @@ function AppView({
     </PortalContainerProvider>
     </ConversationScrollMemoryProvider>
     </MemoryRefreshContext.Provider>
+    </TransientStreamContext.Provider>
   );
 }
 

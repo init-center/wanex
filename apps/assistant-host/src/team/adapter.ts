@@ -170,11 +170,16 @@ function createPort(
         ),
       };
     },
+    async readConversationSummary(conversationId) {
+      const conversation = await getAssistantConversation(runtime, conversationId);
+      if (conversation === null) return null;
+      return await projectSummary(runtime, conversation, storage);
+    },
     async readConversationPage(request) {
       const conversation = await getAssistantConversation(runtime, request.conversationId);
       if (conversation === null) return null;
       const cursor = decodeTeamPageCursor(request.cursor);
-      const [page, storedParticipants] = await Promise.all([
+      const [page, storedParticipants, profilesResult, titles] = await Promise.all([
         runtime.readConversationPage({
           conversationId: request.conversationId,
           ...(cursor === undefined
@@ -186,6 +191,8 @@ function createPort(
           limit: Math.min(request.limit, MAX_TEAM_PAGE_LIMIT),
         }),
         runtime.listParticipants(request.conversationId),
+        createStoredAssistantLibrary(storage).list(),
+        readTeamTitles(storage),
       ]);
       if (page === null) return null;
       const participants = teamRoster(conversation, storedParticipants);
@@ -193,6 +200,57 @@ function createPort(
         { ...page, participants },
         page.nextCursor === undefined ? undefined : encodeTeamPageCursor(page.nextCursor),
       );
+      const participantsById = new Map(participants.map((item) => [item.id, item]));
+      const messageIds = new Set(page.messages.map((message) => message.id));
+      const deliveriesByChildTurnId = new Map<string, (typeof page.deliveries)[number]>();
+      const deliveriesByReplyMessageId = new Map<string, (typeof page.deliveries)[number]>();
+      for (const delivery of page.deliveries) {
+        if (delivery.childTurnId !== undefined) {
+          deliveriesByChildTurnId.set(delivery.childTurnId, delivery);
+        }
+        if (delivery.replyMessageId !== undefined) {
+          deliveriesByReplyMessageId.set(delivery.replyMessageId, delivery);
+        }
+      }
+      const versionCache = new Map<string, ReturnType<typeof assistantVersionEvidence>>();
+      const cachedVersionEvidence = (assistantId: string, revision: number) => {
+        const key = `${assistantId}:${revision}`;
+        let cached = versionCache.get(key);
+        if (cached === undefined) {
+          cached = assistantVersionEvidence(storage, assistantId, revision);
+          versionCache.set(key, cached);
+        }
+        return cached;
+      };
+      const selectionCache = new Map<string, ReturnType<typeof readMemberSelection>>();
+      const cachedMemberSelection = (member: TeamParticipantRecord, turnId: string) => {
+        const key = `${member.id}:${turnId}`;
+        let cached = selectionCache.get(key);
+        if (cached === undefined) {
+          cached = readMemberSelection(storage, member, turnId);
+          selectionCache.set(key, cached);
+        }
+        return cached;
+      };
+      const turnCache = new Map<string, ReturnType<CoreStore["getSessionTurn"]>>();
+      const cachedTurn = (turnId: string) => {
+        let cached = turnCache.get(turnId);
+        if (cached === undefined) {
+          cached = storage.getSessionTurn(turnId);
+          turnCache.set(turnId, cached);
+        }
+        return cached;
+      };
+      const memoryCache = new Map<string, ReturnType<typeof readUsedMemory>>();
+      const cachedUsedMemory = (sessionId: string, turnId: string) => {
+        const key = `${sessionId}:${turnId}`;
+        let cached = memoryCache.get(key);
+        if (cached === undefined) {
+          cached = readUsedMemory(storage, teamStorage, { sessionId, turnId });
+          memoryCache.set(key, cached);
+        }
+        return cached;
+      };
       const work =
         readWork === undefined
           ? []
@@ -211,21 +269,19 @@ function createPort(
                       await storage.listSessionTurns({ sessionId: member.agentSessionId, limit: 1 })
                     )[0];
                     if (!turn) return undefined;
-                    const reference = await readMemberSelection(storage, member, turn.id);
-                    if (!page.messages.some((message) => message.id === reference.sourceMessageId))
+                    turnCache.set(turn.id, Promise.resolve(turn));
+                    const reference = await cachedMemberSelection(member, turn.id);
+                    if (!messageIds.has(reference.sourceMessageId))
                       return undefined;
-                    const delivery = page.deliveries.find(
-                      (delivery) => delivery.childTurnId === turn.id,
-                    );
-                    const profile = await assistantVersionEvidence(
-                      storage,
-                      (member.metadata as Record<string, unknown>).assistantId as string,
-                      reference.revision,
-                    );
-                    const memory = await readUsedMemory(storage, teamStorage, {
-                      sessionId: member.agentSessionId,
-                      turnId: turn.id,
-                    });
+                    const delivery = deliveriesByChildTurnId.get(turn.id);
+                    const [profile, memory, workView] = await Promise.all([
+                      cachedVersionEvidence(
+                        (member.metadata as Record<string, unknown>).assistantId as string,
+                        reference.revision,
+                      ),
+                      cachedUsedMemory(member.agentSessionId, turn.id),
+                      readWork(member.agentSessionId),
+                    ]);
                     return {
                       avatarId: assistantAvatarId(profile.assistant.id, profile.assistant.avatarId),
                       displayName: profile.assistant.name,
@@ -236,27 +292,27 @@ function createPort(
                       ...(delivery?.replyMessageId === undefined
                         ? {}
                         : { replyMessageId: delivery.replyMessageId }),
-                      ...(await readWork(member.agentSessionId)),
+                      ...workView,
                     };
                   }),
               )
             ).filter((item): item is NonNullable<typeof item> => item !== undefined);
       const messages = await Promise.all(
         projected.messages.map(async (message) => {
-          const delivery = page.deliveries.find(
-            (item) => item.replyMessageId === message.messageId,
-          );
-          const member = participants.find((item) => item.id === message.authorParticipantId);
+          const delivery = deliveriesByReplyMessageId.get(message.messageId);
+          const member = participantsById.get(message.authorParticipantId);
           if (!delivery?.childTurnId || !member?.agentSessionId) return message;
-          const selection = await readMemberSelection(storage, member, delivery.childTurnId);
+          const selection = await cachedMemberSelection(member, delivery.childTurnId);
           if (selection.sourceMessageId !== delivery.messageId)
             throw new Error("Historical reply source changed");
-          const profile = await assistantVersionEvidence(
-            storage,
-            (member.metadata as Record<string, unknown>).assistantId as string,
-            selection.revision,
-          );
-          const turn = await storage.getSessionTurn(delivery.childTurnId);
+          const [profile, turn, memory] = await Promise.all([
+            cachedVersionEvidence(
+              (member.metadata as Record<string, unknown>).assistantId as string,
+              selection.revision,
+            ),
+            cachedTurn(delivery.childTurnId),
+            cachedUsedMemory(member.agentSessionId, delivery.childTurnId),
+          ]);
           const reference = turn?.executionBinding.admissionConditions?.find(
             (item) => item.key === profile.condition.key,
           );
@@ -266,10 +322,6 @@ function createPort(
             reference.expectedRevision !== profile.condition.expectedRevision
           )
             throw new Error("Historical assistant evidence changed");
-          const memory = await readUsedMemory(storage, teamStorage, {
-            sessionId: member.agentSessionId,
-            turnId: delivery.childTurnId,
-          });
           return {
             ...message,
             authorSnapshot: {
@@ -284,14 +336,11 @@ function createPort(
           };
         }),
       );
-      const [profilesResult, titles] = await Promise.all([
-        createStoredAssistantLibrary(storage).list(),
-        readTeamTitles(storage),
-      ]);
       const profiles = profilesResult.assistants;
+      const profilesById = new Map(profiles.map((profile) => [profile.id, profile]));
       const currentParticipants = participants.map((source) => {
         const member = projectMember(source);
-        const current = profiles.find((profile) => profile.id === member.assistant?.id);
+        const current = member.assistant ? profilesById.get(member.assistant.id) : undefined;
         if (!current) return member;
         const { role: _role, ...value } = member;
         return {

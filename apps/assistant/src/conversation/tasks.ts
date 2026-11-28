@@ -103,6 +103,10 @@ export interface ConversationTaskPort {
     readonly sessionId: string;
     readonly turnId: string;
   }): Promise<readonly ConversationTask[]>;
+  readMany?(request: {
+    readonly sessionId: string;
+    readonly turnIds: readonly string[];
+  }): Promise<ReadonlyMap<string, readonly ConversationTask[]>>;
   parent(
     reference: BackendConversationOperationReference,
   ): Promise<BackendConversationOperationReference | undefined>;

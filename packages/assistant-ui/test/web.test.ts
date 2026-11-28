@@ -790,52 +790,6 @@ describe("@wanex/assistant-ui", () => {
             attentionRequired: false,
             message: "Provider ready",
           },
-          actions: expect.arrayContaining([
-            expect.objectContaining({
-              id: "refresh",
-              mutatesState: false,
-            }),
-            expect.objectContaining({
-              id: "start-new-conversation",
-              mutatesState: true,
-            }),
-            expect.objectContaining({
-              id: "select-session",
-              mutatesState: true,
-            }),
-            expect.objectContaining({
-              id: "set-active-model-endpoint",
-              mutatesState: true,
-            }),
-            expect.objectContaining({
-              id: "preview-command",
-              mutatesState: false,
-            }),
-            expect.objectContaining({
-              id: "execute-command",
-              mutatesState: true,
-            }),
-            expect.objectContaining({
-              id: "open-workbench",
-              mutatesState: true,
-            }),
-            expect.objectContaining({
-              id: "submit-conversation",
-              mutatesState: true,
-            }),
-            expect.objectContaining({
-              id: "refresh-conversation",
-              mutatesState: false,
-            }),
-            expect.objectContaining({
-              id: "cancel-conversation",
-              mutatesState: false,
-            }),
-            expect.objectContaining({
-              id: "regenerate-conversation",
-              mutatesState: true,
-            }),
-          ]),
         },
       });
       expect(snapshot.view.conversationAttachmentCanUpload).toBe(false);
@@ -1093,18 +1047,6 @@ describe("@wanex/assistant-ui", () => {
             selected: true,
             status: "active",
           }),
-        ],
-      });
-      const selectSessionAction = submitted.snapshot.view.actions.find(
-        (action) => action.id === "select-session",
-      );
-      expect(selectSessionAction?.fields[0]).toMatchObject({
-        kind: "select",
-        options: [
-          {
-            value: "ses_assistant_app_web",
-            label: "hello from web application conversation",
-          },
         ],
       });
 
@@ -1820,19 +1762,12 @@ describe("@wanex/assistant-ui", () => {
         ...base,
         view: buildViewModel(base),
       };
-      const previewAction = projected.view.actions.find(
-        (action) => action.id === "preview-command",
-      );
 
       expect(projected.view.ready).toBe(true);
       expect(projected.view.commandPalette).toMatchObject({
         state: "unavailable",
         rows: [],
         diagnostics: [],
-      });
-      expect(previewAction?.fields[0]).toMatchObject({
-        name: "commandId",
-        kind: "text",
       });
     });
   });

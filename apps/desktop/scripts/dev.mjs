@@ -3,7 +3,7 @@ import { buildTerminalFrame } from "./terminal-frame.mjs";
 import { stageTerminalArtifact } from "./terminal-artifact.mjs";
 import { spawn } from "node:child_process";
 import { watch } from "node:fs";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { buildNode } from "../../../scripts/toolchain/node-build.mjs";
 import { runProcessStep } from "../../../scripts/process-step.mjs";
@@ -108,6 +108,9 @@ export async function startDesktopDevelopment({ root = workspaceRoot, env = proc
 }
 
 export async function buildDesktopDevelopment({ root, outDir, onInput = () => {} }) {
+  const { ensureBrowserAssetsBuilt } = await import("../../../scripts/ensure-browser-assets.mjs");
+  await ensureBrowserAssetsBuilt();
+  const diagramScript = await readFile(join(root, "target/browser-assets/assistant-ui/diagram.js"), "utf8");
   const { modules: terminalModules, ...terminalFrame } = await buildTerminalFrame(root, join(outDir, "terminal-frame"));
   await rm(join(outDir, "terminal-frame"), { recursive: true, force: true });
   const replacement = "\0wanex-desktop-development";
@@ -120,7 +123,7 @@ export async function buildDesktopDevelopment({ root, outDir, onInput = () => {}
     },
     load(id) {
       if (id === replacement) return `import {createDesktopDevelopment} from ${JSON.stringify(join(root, "apps/desktop/src/development-runtime.ts"))}; export const desktopDevelopment = createDesktopDevelopment(${JSON.stringify(root)}, {userDataPath:process.env.WANEX_DESKTOP_DEV_USER_DATA,port:process.env.WANEX_DESKTOP_DEV_PORT});`;
-      if (id === renderer) return `import {DIAGRAM_SCRIPT} from '@wanex/assistant-ui/generated/diagram-script'; export const desktopRendererAssets = {clientScript:'/* Vite development */',stylesheet:'/* Vite development */',diagramScript:DIAGRAM_SCRIPT,terminalFrame:${JSON.stringify(terminalFrame)}};`;
+      if (id === renderer) return `export const desktopRendererAssets = {clientScript:'/* Vite development */',stylesheet:'/* Vite development */',diagramScript:${JSON.stringify(diagramScript)},terminalFrame:${JSON.stringify(terminalFrame)}};`;
       if (isAbsolute(id)) onInput(id);
     },
   };

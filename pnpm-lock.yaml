@@ -322,6 +322,9 @@ importers:
       mermaid:
         specifier: ^12.2.0
         version: 12.2.0
+      motion:
+        specifier: 14.6.0
+        version: 14.6.0(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react:
         specifier: ^19.2.8
         version: 19.2.8
@@ -353,9 +356,6 @@ importers:
       happy-dom:
         specifier: ^21.0.4
         version: 21.0.4
-      motion:
-        specifier: 14.6.0
-        version: 14.6.0(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
 
   packages/connector:
     dependencies:

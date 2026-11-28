@@ -17,9 +17,6 @@ import type { LocalAudioSpeechPort } from "../provider/audio-speech.js";
 import type { LocalAttachmentUploadPort } from "../resources/attachment.js";
 import type { ResourceDeliveryPort } from "../resources/delivery.js";
 import {
-  CLIENT_SCRIPT_PATH,
-  DIAGRAM_SCRIPT_PATH,
-  STYLESHEET_PATH,
   renderDocument,
 } from "./browser-client.js";
 import {
@@ -36,15 +33,10 @@ import {
 import { readJsonBody } from "./request-body.js";
 import { handleResourceDelivery, handleResourceDeliveryPrepare } from "./resource-delivery.js";
 import {
-  sendCardSandboxDocument,
   sendCss,
-  sendDiagramDocument,
-  sendDiagramScript,
   sendHtml,
   sendJavascript,
   sendJson,
-  sendTerminalCss,
-  sendTerminalDocument,
 } from "./response.js";
 import { handleAttachmentUpload, normalizeMaxAttachmentBytes } from "./routes/attachment.js";
 import {
@@ -55,7 +47,7 @@ import {
   handleAudioSpeechConfigRead,
   handleAudioSpeechSynthesize,
 } from "./routes/audio-speech.js";
-import { tryServePwaAsset } from "./router.js";
+import { tryServeBrowserAsset, tryServePwaAsset } from "./router.js";
 import { requireWebHostSessionToken, webHostSessionCookie } from "./session-token.js";
 import type { WebBrowserAssets } from "./types.js";
 
@@ -553,40 +545,8 @@ export function createLocalMobileAccessPort(
       }
 
       // Static frontend bundle assets (no user data, required by authenticated shell).
-      if (request.method === "GET" && path === CLIENT_SCRIPT_PATH) {
-        sendJavascript(response, options.browserAssets.clientScript);
+      if (request.method === "GET" && tryServeBrowserAsset(path, options.browserAssets, response)) {
         return;
-      }
-      if (request.method === "GET" && path === STYLESHEET_PATH) {
-        sendCss(response, options.browserAssets.stylesheet);
-        return;
-      }
-      if (request.method === "GET" && path === DIAGRAM_SCRIPT_PATH) {
-        sendDiagramScript(response, options.browserAssets.diagramScript);
-        return;
-      }
-      if (request.method === "GET" && path === "/assets/diagram.html") {
-        sendDiagramDocument(response);
-        return;
-      }
-      if (request.method === "GET" && path === "/assets/card-sandbox.html") {
-        sendCardSandboxDocument(response);
-        return;
-      }
-      if (request.method === "GET" && options.browserAssets.terminalFrame) {
-        const frame = options.browserAssets.terminalFrame;
-        if (path === "/assets/terminal.html") {
-          sendTerminalDocument(response);
-          return;
-        }
-        if (path === "/assets/terminal.js") {
-          sendDiagramScript(response, frame.script);
-          return;
-        }
-        if (path === "/assets/terminal.css") {
-          sendTerminalCss(response, frame.stylesheet);
-          return;
-        }
       }
 
       // Authenticate live paired device cookie on every non-public route.
@@ -651,6 +611,7 @@ export function createLocalMobileAccessPort(
             // Least privilege: omit host-admin provider, skill, MCP, and catalog routes on LAN mobile.
             hostSessionToken: deviceCsrfToken,
             windowChrome: "standard",
+            ...(options.browserAssets.scriptModule ? { scriptModule: true } : {}),
           }),
         );
         return;

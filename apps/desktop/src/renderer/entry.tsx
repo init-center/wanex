@@ -13,9 +13,6 @@ import type { DesktopLocalizationBridge } from "../localization/bridge.js";
 import { CARD_POPOUT_QUERY_PARAM, type DesktopCardsRendererBridge } from "../cards/bridge.js";
 import { QUICK_ASK_QUERY_PARAM, type DesktopQuickAskRendererBridge } from "../quick-ask/bridge.js";
 import { resolveLocale, type AppLocale } from "@wanex/assistant-ui/localization";
-import { CardPopoutView } from "./cards/popout-view.js";
-import { QuickAskView } from "./quick-ask/quick-ask-view.js";
-import { ProductRenderer } from "./product.js";
 import {
   markDesktopRendererBootstrap,
   observeDesktopInitialSnapshot,
@@ -100,6 +97,7 @@ async function bootstrap(): Promise<void> {
   const popoutId = searchParams.get(CARD_POPOUT_QUERY_PARAM);
   const cardsBridge = readCardsBridge();
   if (popoutId && cardsBridge) {
+    const { CardPopoutView } = await import("./cards/popout-view.js");
     createRoot(root!).render(
       <CardPopoutView
         windowId={popoutId}
@@ -112,6 +110,7 @@ async function bootstrap(): Promise<void> {
   }
   const quickAskBridge = readQuickAskBridge();
   if (searchParams.get(QUICK_ASK_QUERY_PARAM) === "1" && quickAskBridge) {
+    const { QuickAskView } = await import("./quick-ask/quick-ask-view.js");
     createRoot(root!).render(
       <QuickAskView
         quickAskBridge={quickAskBridge}
@@ -121,6 +120,7 @@ async function bootstrap(): Promise<void> {
     );
     return;
   }
+  const { ProductRenderer } = await import("./product.js");
   createRoot(root!).render(
     <ProductRenderer
       createLocalAssistantClient={createLocalAssistantClient}

@@ -66,15 +66,17 @@ export function normalizeDesktopReleaseVersion(value = "0.0.0") {
 
 export async function buildDesktop(options = {}) {
   const appVersion = normalizeDesktopReleaseVersion(options.appVersion ?? "0.0.0")
+  const includeAcceptance = options.includeAcceptance === true
   const terminalTarget = {
     ...(options.platform === undefined ? {} : { platform: options.platform }),
     ...(options.arch === undefined ? {} : { arch: options.arch })
   }
   await rm(stagingDir, { recursive: true, force: true })
   await mkdir(stagingDir, { recursive: true })
-  const rendererAssets = await bundleDesktopRenderer()
+  const assetsDir = join(stagingDir, "assets")
+  await bundleDesktopRenderer(assetsDir)
   try {
-    await bundleDesktopMain(rendererAssets)
+    await bundleDesktopMain({ includeAcceptance })
     await bundleDesktopPreload()
     await stageTerminalArtifact(join(stagingDir, "terminal"), terminalTarget)
     await writeFile(join(stagingDir, "package.json"), `${JSON.stringify({
@@ -85,7 +87,7 @@ export async function buildDesktop(options = {}) {
       author: "Wanex Project",
       main: "main.cjs"
     }, null, 2)}\n`, "utf8")
-    return await auditDesktopStaging(stagingDir, terminalTarget)
+    return await auditDesktopStaging(stagingDir, { ...terminalTarget, includeAcceptance })
   } finally {
     await rm(rendererBuildDir, { recursive: true, force: true })
   }
@@ -93,10 +95,11 @@ export async function buildDesktop(options = {}) {
 
 export async function packageDesktop(options = {}) {
   const appVersion = normalizeDesktopReleaseVersion(options.appVersion ?? "0.0.0")
+  const includeAcceptance = options.includeAcceptance === true
   const signing = resolveDesktopSigningConfig(options.env ?? process.env, {
     platform: process.platform
   })
-  const staging = await buildDesktop({ appVersion })
+  const staging = await buildDesktop({ appVersion, includeAcceptance })
   await prepareDesktopNativeArtifact()
   await assertNativeArtifactDirectory(nativeArtifactDir)
   const credential = await stageDesktopCredentialArtifact()
@@ -227,9 +230,24 @@ export async function auditDesktopStaging(root = stagingDir, options = {}) {
     throw new Error("Desktop staging manifest must not declare dependencies")
   }
   const files = await listFiles(root)
-  const expected = ["main.cjs", "package.json", "preload.cjs"]
   await verifyTerminalArtifact(join(root, "terminal"), options)
-  if (JSON.stringify(files.filter(item => !item.path.startsWith("terminal/")).map((item) => item.path)) !== JSON.stringify(expected)) {
+  const nonTerminal = files.filter(item => !item.path.startsWith("terminal/")).map((item) => item.path)
+  const requiredFiles = [
+    "assets/app.css",
+    "assets/app.js",
+    "assets/diagram.js",
+    "assets/terminal.css",
+    "assets/terminal.js",
+    "main.cjs",
+    "package.json",
+    "preload.cjs",
+  ]
+  const allowedStagingPath = (path) =>
+    requiredFiles.includes(path) || /^assets\/chunks\/[A-Za-z0-9._-]+\.js$/.test(path)
+  if (
+    !requiredFiles.every((req) => nonTerminal.includes(req)) ||
+    nonTerminal.some((path) => !allowedStagingPath(path))
+  ) {
     throw new Error(
       `Desktop staging contains unexpected files: ${files.map((item) => item.path).join(",")}`
     )
@@ -237,6 +255,9 @@ export async function auditDesktopStaging(root = stagingDir, options = {}) {
   const main = await readFile(join(root, "main.cjs"), "utf8")
   if (main.includes(workspaceRoot)) {
     throw new Error("workspace path leaked into Desktop staging")
+  }
+  if (!options.includeAcceptance && main.includes("WANEX_DESKTOP_PROOF_")) {
+    throw new Error("acceptance proof hooks leaked into production Desktop main.cjs")
   }
   if (
     /sourceMappingURL/.test(main) ||
@@ -277,8 +298,25 @@ export async function auditPackagedDesktop({
   const asarEntries = listPackage(absoluteAsarPath, { isPack: false })
     .map(normalizeAsarEntry)
     .sort()
-  const expectedAsarEntries = ["/main.cjs", "/package.json", "/preload.cjs"]
-  if (JSON.stringify(asarEntries) !== JSON.stringify(expectedAsarEntries)) {
+  const requiredAsarEntries = [
+    "/assets",
+    "/assets/app.css",
+    "/assets/app.js",
+    "/assets/diagram.js",
+    "/assets/terminal.css",
+    "/assets/terminal.js",
+    "/main.cjs",
+    "/package.json",
+    "/preload.cjs",
+  ]
+  const allowedAsarEntry = (entry) =>
+    requiredAsarEntries.includes(entry) ||
+    entry === "/assets/chunks" ||
+    /^\/assets\/chunks\/[A-Za-z0-9._-]+\.js$/.test(entry)
+  if (
+    !requiredAsarEntries.every((req) => asarEntries.includes(req)) ||
+    asarEntries.some((entry) => !allowedAsarEntry(entry))
+  ) {
     throw new Error(
       `packaged Desktop ASAR contains unexpected entries: ${asarEntries.join(",")}`
     )
@@ -370,40 +408,70 @@ export function desktopResourcesDir(packageDir) {
     : join(packageDir, "resources")
 }
 
-async function bundleDesktopRenderer() {
+async function bundleDesktopRenderer(assetsDir) {
   await rm(rendererBuildDir, { recursive: true, force: true })
   await mkdir(rendererBuildDir, { recursive: true })
-  const javascriptPath = join(rendererBuildDir, "renderer.js")
+  await mkdir(assetsDir, { recursive: true })
+  const javascriptPath = join(assetsDir, "app.js")
+  const stylesheetPath = join(assetsDir, "app.css")
   const providerMarkLicense = await readFile(join(workspaceRoot, "packages/assistant-ui/src/assets/provider-marks/LICENSE"), "utf8")
   const rendererBuild = await buildBrowser({
-    root: workspaceRoot, entry: join(packageRoot, "src/renderer/entry.tsx"), outDir: rendererBuildDir,
-    fileName: "renderer.js", plugins: [await createWanexSourceResolver()],
+    root: workspaceRoot, entry: join(packageRoot, "src/renderer/entry.tsx"), outDir: assetsDir,
+    fileName: "app.js", format: "es", codeSplitting: true, plugins: [await createWanexSourceResolver()],
     banner: `/*! Bundled provider marks: LobeHub lobe-icons v6.0.0\n${providerMarkLicense.trim()}\n*/`,
   })
   const [clientScript, stylesheet] = await Promise.all([
     readFile(javascriptPath, "utf8"),
-    readFile(javascriptPath.replace(/\.js$/, ".css"), "utf8")
+    readFile(stylesheetPath, "utf8")
   ])
+  if (clientScript.length === 0 || stylesheet.length === 0) {
+    throw new Error("Desktop Renderer bundle is empty")
+  }
+  await writeFile(
+    javascriptPath,
+    `${clientScript}\n${await browserLicenseNotices(rendererBuild.modules, workspaceRoot)}`,
+    "utf8",
+  )
   const diagramPath = join(rendererBuildDir, "diagram.js")
   const diagramBuild = await buildBrowser({
     root: workspaceRoot, entry: join(workspaceRoot, "packages/assistant-ui/src/client/diagram-entry.ts"),
     outDir: rendererBuildDir, fileName: "diagram.js", format: "es",
   })
   const diagramScript = await browserLicenseNotices(diagramBuild.modules, workspaceRoot) + await readFile(diagramPath, "utf8")
-  if (clientScript.length === 0 || stylesheet.length === 0) {
-    throw new Error("Desktop Renderer bundle is empty")
-  }
   const { modules: _terminalModules, ...terminalFrame } = await buildTerminalFrame(workspaceRoot, join(rendererBuildDir, "terminal-frame"))
-  return { clientScript: clientScript + "\n" + await browserLicenseNotices(rendererBuild.modules, workspaceRoot), stylesheet, diagramScript, terminalFrame }
+  await Promise.all([
+    writeFile(join(assetsDir, "diagram.js"), diagramScript, "utf8"),
+    writeFile(join(assetsDir, "terminal.js"), terminalFrame.script, "utf8"),
+    writeFile(join(assetsDir, "terminal.css"), terminalFrame.stylesheet, "utf8"),
+  ])
 }
 
-async function bundleDesktopMain(rendererAssets) {
+async function bundleDesktopMain({ includeAcceptance = false } = {}) {
+  const plugins = [
+    ...(includeAcceptance ? [] : [createDesktopProductionAcceptanceStubPlugin()]),
+    await createWanexSourceResolver(),
+  ]
   const result = await buildNode({
     cwd: workspaceRoot, entry: { main: join(packageRoot, "src/main.ts") }, outDir: stagingDir,
     format: "cjs", target: "es2022", minify: true, entryFileNames: "[name].cjs", external: ["electron"],
-    plugins: [createDesktopRendererAssetsResolver(rendererAssets), await createWanexSourceResolver()],
+    plugins,
   })
   assertDesktopMainInputs(result.modules)
+}
+
+function createDesktopProductionAcceptanceStubPlugin() {
+  const productionStub = join(packageRoot, "src/acceptance/main-bridge-production.ts")
+  return {
+    name: "wanex-desktop-production-acceptance-stub",
+    resolveId(source, importer) {
+      if (
+        source === "./acceptance/main-bridge.js" &&
+        importer?.replaceAll("\\", "/").endsWith("/apps/desktop/src/main.ts")
+      ) {
+        return productionStub
+      }
+    },
+  }
 }
 
 export function assertDesktopMainInputs(moduleIds) {
@@ -414,15 +482,6 @@ export function assertDesktopMainInputs(moduleIds) {
   )
   if (forbidden.length > 0) {
     throw new Error(`Desktop must not bundle generic browser assets: ${forbidden.join(", ")}`)
-  }
-}
-
-function createDesktopRendererAssetsResolver(rendererAssets) {
-  const id = "\0wanex-desktop-renderer-assets"
-  return {
-    name: "wanex-desktop-renderer-assets",
-    resolveId(source) { if (source === "./renderer-assets.js") return id },
-    load(source) { if (source === id) return `export const desktopRendererAssets = ${JSON.stringify(rendererAssets)};` },
   }
 }
 

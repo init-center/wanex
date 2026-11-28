@@ -472,10 +472,21 @@ function stableJson(value: unknown): string {
   }
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`
   if (value !== null && typeof value === "object") {
-    const entries = Object.entries(value as Record<string, unknown>)
+    const record = value as Record<string, unknown>
+    const preverifiedBytes =
+      record.type === "resource" &&
+      record.bytes instanceof Uint8Array &&
+      typeof record.sha256 === "string" &&
+      record.sha256.length === 64 &&
+      record.sizeBytes === record.bytes.byteLength
+        ? JSON.stringify({ type: "bytes", sha256: record.sha256, sizeBytes: record.sizeBytes })
+        : undefined
+    const entries = Object.entries(record)
       .filter(([, item]) => item !== undefined && typeof item !== "function")
       .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`).join(",")}}`
+    return `{${entries.map(([key, item]) =>
+      `${JSON.stringify(key)}:${key === "bytes" && preverifiedBytes !== undefined ? preverifiedBytes : stableJson(item)}`
+    ).join(",")}}`
   }
   return JSON.stringify(value)
 }

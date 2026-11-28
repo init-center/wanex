@@ -43,6 +43,7 @@ export function createLocalScheduleAdapter(options: {
     events,
     now,
     readStatus: status.readStatus,
+    readStatusForDefinition: status.readStatusForDefinition,
   })
 
   async function runNow(request: {

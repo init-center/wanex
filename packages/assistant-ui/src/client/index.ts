@@ -61,6 +61,13 @@ export { A2uiCard } from "../ui/cards/a2ui-card.js";
 export { McpAppCard } from "../ui/cards/mcp-app-card.js";
 export { HtmlArtifactCard } from "../ui/cards/html-artifact-card.js";
 export {
+  appendAssistantPart,
+  assistantStreamText,
+  checkpointAssistantStream,
+  reconnectAssistantStream,
+  type AssistantStream,
+} from "../application/conversation/stream.js";
+export {
   Menu,
   MenuContent,
   MenuItem,

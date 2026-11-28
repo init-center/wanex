@@ -21,6 +21,10 @@ export interface WebBrowserAssets {
   readonly clientScript: string;
   readonly stylesheet: string;
   readonly diagramScript: string;
+  /** When true, the HTML document loads `/assets/app.js` as an ES module (supporting code-split chunks). */
+  readonly scriptModule?: boolean;
+  /** Optional lazy disk/ASAR asset reader for `/assets/*` and `/assets/chunks/*.js`. */
+  readonly readAsset?: (assetPath: string) => string | null;
   readonly terminalFrame?: { readonly script: string; readonly stylesheet: string };
 }
 

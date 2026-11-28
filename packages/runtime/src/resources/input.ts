@@ -54,12 +54,20 @@ export async function canonicalizeUserMessageInput(
   storage: Pick<CoreStore, "getResource">,
   input: readonly UserMessageInputPart[]
 ): Promise<AdmittedUserMessage> {
+  const { content, resources } = await canonicalizeUserMessageInputWithResources(storage, input)
+  return { content, resources }
+}
+
+async function canonicalizeUserMessageInputWithResources(
+  storage: Pick<CoreStore, "getResource">,
+  input: readonly UserMessageInputPart[]
+): Promise<AdmittedUserMessage & { readonly recordsById: ReadonlyMap<string, ResourceRecord> }> {
   if (input.length === 0) {
     throw new Error("agent runtime turn content must not be empty")
   }
   const content: MessagePart[] = []
   const resources: ResourceInputEvidence[] = []
-  const resourceIds = new Set<string>()
+  const recordsById = new Map<string, ResourceRecord>()
   for (const [index, part] of input.entries()) {
     if (part.type === "text") {
       if (part.text.length === 0) {
@@ -71,20 +79,20 @@ export async function canonicalizeUserMessageInput(
     if (part.resourceId.length === 0) {
       throw new Error(`agent runtime resource part ${index} must have a resourceId`)
     }
-    if (resourceIds.has(part.resourceId)) {
+    if (recordsById.has(part.resourceId)) {
       throw new Error(`agent runtime resource is duplicated: ${part.resourceId}`)
     }
-    resourceIds.add(part.resourceId)
     const resource = await storage.getResource({ resourceId: part.resourceId })
     if (resource === null) {
       throw new Error(`agent runtime resource not found: ${part.resourceId}`)
     }
     assertResourceAvailable(resource)
+    recordsById.set(part.resourceId, resource)
     const evidence = resourceEvidence(resource)
     resources.push(evidence)
     content.push({ type: "resource", id: `user_resource_${index}`, ...evidence })
   }
-  return { content, resources }
+  return { content, resources, recordsById }
 }
 
 /**
@@ -107,11 +115,14 @@ export async function admitUserMessage(
   input: readonly UserMessageInputPart[],
   options: UserMessageAdmissionOptions = {}
 ): Promise<AdmittedUserMessage> {
-  const admitted = await canonicalizeUserMessageInput(storage, input)
+  const { content, resources, recordsById } = await canonicalizeUserMessageInputWithResources(
+    storage,
+    input
+  )
   let totalResourceBytes = 0
-  for (const evidence of admitted.resources) {
-    const resource = await storage.getResource({ resourceId: evidence.resourceId })
-    if (resource === null) {
+  for (const evidence of resources) {
+    const resource = recordsById.get(evidence.resourceId)
+    if (resource === undefined) {
       throw new Error(`agent runtime resource not found: ${evidence.resourceId}`)
     }
     totalResourceBytes = validateResourceForEndpoint(
@@ -123,8 +134,8 @@ export async function admitUserMessage(
       options.extractableDocument
     )
   }
-  assertResourceCount(endpoint, admitted.resources.length)
-  return admitted
+  assertResourceCount(endpoint, resources.length)
+  return { content, resources }
 }
 
 export async function validateCanonicalUserMessage(
@@ -240,12 +251,48 @@ export async function prepareProviderReplayResources(
 ): Promise<PreparedProviderReplayMessage[]> {
   let totalResourceBytes = 0
   const preparedMessages: PreparedProviderReplayMessage[] = []
+  const preparedCache = new Map<
+    string,
+    Promise<ResourceInputEvidence & { readonly bytes: Uint8Array; readonly originalResource?: ResourceInputEvidence }> | Promise<{ readonly bytes: Uint8Array }>
+  >()
+  const verifiedEvidence = new Map<string, Promise<void>>()
+  const evidenceKey = (evidence: ResourceInputEvidence): string =>
+    `${evidence.resourceId}:${evidence.sha256}:${evidence.sizeBytes}:${evidence.kind}:${evidence.mediaType ?? ""}`
+  const verifyEvidenceOnce = (evidence: ResourceInputEvidence): Promise<void> => {
+    const key = evidenceKey(evidence)
+    let pending = verifiedEvidence.get(key)
+    if (pending === undefined) {
+      pending = assertExactResourceEvidence(storage, evidence)
+      verifiedEvidence.set(key, pending)
+    }
+    return pending
+  }
+  const loadResource = (
+    evidence: ResourceInputEvidence,
+    mode: "normalize" | "preserve" | "raw"
+  ) => {
+    const eKey = evidenceKey(evidence)
+    const key = `${eKey}:${mode}`
+    const cached = preparedCache.get(key)
+    if (cached !== undefined) return cached
+    const pending = mode === "raw"
+      ? readExactResourceBytes(storage, evidence).then((bytes) => {
+          verifiedEvidence.set(eKey, Promise.resolve())
+          return { bytes }
+        })
+      : prepareProviderImage(storage, evidence, mode).then((result) => {
+          verifiedEvidence.set(eKey, Promise.resolve())
+          return result
+        })
+    preparedCache.set(key, pending)
+    return pending
+  }
   for (const message of messages) {
     const content: PreparedProviderReplayPart[] = []
     for (const part of message.content) {
       if (part.type === "resource") {
         if (message.role === "assistant") {
-          await assertExactResourceEvidence(storage, part)
+          await verifyEvidenceOnce(part)
           const matchingState = message.providerState?.some((state) =>
             state.providerId === provider.providerId && state.modelId === provider.modelId &&
             typeof state.payload === "object" && state.payload !== null && !Array.isArray(state.payload) &&
@@ -256,7 +303,7 @@ export async function prepareProviderReplayResources(
             continue
           }
           totalResourceBytes = addReplayResourceBytes(totalResourceBytes, part)
-          content.push({ ...part, ...await prepareProviderImage(storage, part, "preserve") })
+          content.push({ ...part, ...await loadResource(part, "preserve") })
           continue
         }
         if (message.role !== "user") {
@@ -274,8 +321,8 @@ export async function prepareProviderReplayResources(
         }
         totalResourceBytes = addReplayResourceBytes(totalResourceBytes, part)
         const prepared = resourceInputModality(part) === "image"
-          ? await prepareProviderImage(storage, part, "normalize")
-          : { bytes: await readExactResourceBytes(storage, part) }
+          ? await loadResource(part, "normalize")
+          : await loadResource(part, "raw")
         totalResourceBytes = addReplayResourceBytes(totalResourceBytes - part.sizeBytes, { ...part, ...prepared })
         content.push({ ...part, ...prepared } satisfies PreparedProviderResourcePart)
         continue
@@ -285,10 +332,11 @@ export async function prepareProviderReplayResources(
           throw new Error("provider tool result is only valid in tool messages")
         }
         const prepared = await prepareToolResult(
-          storage,
           provider,
           part,
-          totalResourceBytes
+          totalResourceBytes,
+          loadResource,
+          verifyEvidenceOnce
         )
         totalResourceBytes = prepared.totalResourceBytes
         content.push(prepared.part)
@@ -302,13 +350,20 @@ export async function prepareProviderReplayResources(
 }
 
 async function prepareToolResult(
-  storage: Pick<CoreStore, "getResource" | "readResourceContent" | "prepareImageResource">,
   provider: {
     readonly protocol: ProviderProtocolDescriptor
     readonly inputModalities: readonly ModelInputModality[]
   },
   part: ToolResultMessagePart,
-  initialResourceBytes: number
+  initialResourceBytes: number,
+  loadResource: (
+    evidence: ResourceInputEvidence,
+    mode: "normalize" | "preserve" | "raw"
+  ) => Promise<
+    | (ResourceInputEvidence & { readonly bytes: Uint8Array; readonly originalResource?: ResourceInputEvidence })
+    | { readonly bytes: Uint8Array }
+  >,
+  verifyEvidenceOnce: (evidence: ResourceInputEvidence) => Promise<void>
 ): Promise<{
   readonly part: PreparedProviderToolResultPart
   readonly totalResourceBytes: number
@@ -325,14 +380,14 @@ async function prepareToolResult(
       continue
     }
     totalResourceBytes = addReplayResourceBytes(totalResourceBytes, item)
-    await assertExactResourceEvidence(storage, item)
     if (toolResultResourceDelivery(provider, item) === "descriptor") {
+      await verifyEvidenceOnce(item)
       content.push(item)
       continue
     }
     const prepared = resourceInputModality(item) === "image"
-      ? await prepareProviderImage(storage, item, "normalize")
-      : { bytes: await readExactResourceBytes(storage, item) }
+      ? await loadResource(item, "normalize")
+      : await loadResource(item, "raw")
     totalResourceBytes = addReplayResourceBytes(totalResourceBytes - item.sizeBytes, { ...item, ...prepared })
     content.push({ ...item, ...prepared })
   }

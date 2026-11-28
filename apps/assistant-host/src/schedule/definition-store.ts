@@ -40,6 +40,7 @@ export function createLocalScheduleDefinitionStore(options: {
   readonly events: LocalScheduleInvalidationHub
   readonly now: () => number
   readonly readStatus: (scheduleId: string) => Promise<ScheduleStatus | null>
+  readonly readStatusForDefinition: (definition: ScheduleDefinition) => Promise<ScheduleStatus>
 }) {
   return {
     port: createPort(
@@ -47,6 +48,7 @@ export function createLocalScheduleDefinitionStore(options: {
       options.events,
       options.now,
       options.readStatus,
+      options.readStatusForDefinition,
     ),
     listDefinitionRecords: async (request: {
       readonly afterKey?: string
@@ -96,6 +98,7 @@ function createPort(
   events: LocalScheduleInvalidationHub,
   now: () => number,
   readStatus: (scheduleId: string) => Promise<ScheduleStatus | null>,
+  readStatusForDefinition: (definition: ScheduleDefinition) => Promise<ScheduleStatus>,
 ): SchedulePort {
   return {
     async listDefinitions(request) {
@@ -129,6 +132,9 @@ function createPort(
     },
     async readStatus(scheduleId) {
       return await readStatus(scheduleId)
+    },
+    async readStatusForDefinition(definition) {
+      return await readStatusForDefinition(definition)
     },
     async createDefinition(request) {
       const invalid = invalidDefinition("create", request.definition)

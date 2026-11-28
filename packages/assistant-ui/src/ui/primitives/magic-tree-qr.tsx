@@ -6,8 +6,7 @@ import {
   type TreeQrPalette,
   type TreeQrScene,
 } from "./tree-qr-scene.js";
-import { createWebGl2TreeQrRenderer } from "./tree-qr-webgl.js";
-import { createWebGpuTreeQrRenderer, type TreeQrRenderer } from "./tree-qr-webgpu.js";
+import type { TreeQrRenderer } from "./tree-qr-webgpu.js";
 import styles from "./magic-tree-qr.module.css";
 
 export interface MagicTreeQrLabels {
@@ -56,6 +55,22 @@ function browserHasWebGpuApi(): boolean {
     "gpu" in navigator &&
     Boolean((navigator as { readonly gpu?: unknown }).gpu)
   );
+}
+
+function canvasSupportsWebGl2(canvas: HTMLCanvasElement): boolean {
+  try {
+    return (
+      canvas.getContext("webgl2", {
+        alpha: true,
+        antialias: true,
+        depth: true,
+        powerPreference: "high-performance",
+        premultipliedAlpha: true,
+      }) !== null
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -279,8 +294,26 @@ export function MagicTreeQr({
       }, autoFlattenDelayMs);
     };
 
+    const mountWebGl2 = () => {
+      if (!canvasSupportsWebGl2(canvas)) {
+        mountRenderer(null);
+        return;
+      }
+      void import("./tree-qr-webgl.js")
+        .then(({ createWebGl2TreeQrRenderer }) => {
+          if (cancelled) return;
+          mountRenderer(createWebGl2TreeQrRenderer(canvas, prepared.scene, prepared.palette));
+        })
+        .catch(() => {
+          if (!cancelled) mountRenderer(null);
+        });
+    };
+
     if (browserHasWebGpuApi()) {
-      void createWebGpuTreeQrRenderer(canvas, prepared.scene, prepared.palette)
+      void import("./tree-qr-webgpu.js")
+        .then(({ createWebGpuTreeQrRenderer }) =>
+          createWebGpuTreeQrRenderer(canvas, prepared.scene, prepared.palette),
+        )
         .then((gpuRenderer) => {
           if (cancelled) {
             gpuRenderer?.dispose();
@@ -290,14 +323,13 @@ export function MagicTreeQr({
             mountRenderer(gpuRenderer);
             return;
           }
-          mountRenderer(createWebGl2TreeQrRenderer(canvas, prepared.scene, prepared.palette));
+          mountWebGl2();
         })
         .catch(() => {
-          if (cancelled) return;
-          mountRenderer(createWebGl2TreeQrRenderer(canvas, prepared.scene, prepared.palette));
+          if (!cancelled) mountWebGl2();
         });
     } else {
-      mountRenderer(createWebGl2TreeQrRenderer(canvas, prepared.scene, prepared.palette));
+      mountWebGl2();
     }
 
     return () => {

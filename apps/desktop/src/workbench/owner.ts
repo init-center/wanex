@@ -20,6 +20,12 @@ import {
 
 export const WORKBENCH_BROWSER_PARTITION = "persist:wanex-workbench-browser";
 
+interface SharedWorkbenchSessionPolicy {
+  allowed: (url: string) => boolean;
+}
+
+const configuredWorkbenchSessions = new WeakMap<Electron.Session, SharedWorkbenchSessionPolicy>();
+
 interface BrowserTab { readonly kind: "browser"; readonly view: WebContentsView; failed: boolean }
 interface TerminalTab { readonly kind: "terminal"; readonly process: IPty; readonly cwd: string; sequence: number; ack: number; pending: string; timer?: ReturnType<typeof setTimeout> | undefined; ended: boolean; exited: boolean; exitCode?: number; exitSent: boolean }
 interface FilesTab { readonly kind: "files"; readonly root: string }
@@ -40,7 +46,7 @@ export function createWorkbenchOwner(options: {
   const tabs = new Map<string, Tab>();
   const opening = new Map<string, object>();
   const closing = new Map<TerminalTab, ReturnType<typeof setTimeout>>();
-  const configuredSessions = new WeakSet<object>();
+  const attachedSessions = new Set<Electron.Session>();
   let epoch = 0, disposed = false;
   const emit = (event: WorkbenchEvent) => { if (!disposed && !options.window.isDestroyed()) options.send(event); };
   const allowed = (url: string) => {
@@ -140,13 +146,18 @@ export function createWorkbenchOwner(options: {
           }
           return { action: "deny" };
         });
-        if (!configuredSessions.has(wc.session)) {
-          configuredSessions.add(wc.session);
+        const existingPolicy = configuredWorkbenchSessions.get(wc.session);
+        if (existingPolicy === undefined) {
+          const policy: SharedWorkbenchSessionPolicy = { allowed };
+          configuredWorkbenchSessions.set(wc.session, policy);
           wc.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
           wc.session.setPermissionCheckHandler(() => false);
           wc.session.on("will-download", event => event.preventDefault());
-          wc.session.webRequest.onBeforeRequest((details, callback) => { callback({ cancel: !allowed(details.url) }); });
+          wc.session.webRequest.onBeforeRequest((details, callback) => { callback({ cancel: !policy.allowed(details.url) }); });
+        } else {
+          existingPolicy.allowed = allowed;
         }
+        attachedSessions.add(wc.session);
         const guard = (event: Electron.Event, url: string) => { if (!allowed(url)) event.preventDefault(); };
         wc.on("will-navigate", guard); wc.on("will-redirect", guard);
         wc.on("will-attach-webview", event => event.preventDefault());
@@ -334,6 +345,11 @@ export function createWorkbenchOwner(options: {
     reset,
     dispose() {
       reset(); disposed = true;
+      for (const session of attachedSessions) {
+        const policy = configuredWorkbenchSessions.get(session);
+        if (policy?.allowed === allowed) policy.allowed = () => false;
+      }
+      attachedSessions.clear();
       for (const [tab, timer] of closing) { clearTimeout(timer); if (!tab.exited) { try { tab.process.kill("SIGKILL"); } catch { /* Already exited. */ } } }
       closing.clear();
     },

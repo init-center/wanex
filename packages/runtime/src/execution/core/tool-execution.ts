@@ -212,7 +212,7 @@ export async function runToolBatch(
         indexes.push(cursor)
         cursor += 1
       }
-      for (const index of indexes) await prepareCall(index)
+      await Promise.all(indexes.map((index) => prepareCall(index)))
       notifyToolStage(request, "tool_batch_preflight_completed")
       if (indexes.some((index) => prepared[index]?.permission.status === "approval_required")) {
         throw new Error("parallel-safe Tool group cannot require human approval")

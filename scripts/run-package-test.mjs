@@ -2,6 +2,7 @@
 import { fileURLToPath } from "node:url"
 import { dirname } from "node:path"
 import { runProcessStep } from "./process-step.mjs"
+import { ensureBrowserAssetsBuilt } from "./ensure-browser-assets.mjs"
 
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)))
 
@@ -39,6 +40,8 @@ export async function runPackageTest(options = {}) {
   const vitestArgs = options.vitestArgs ?? []
   const packageDir = options.packageDir ?? process.cwd()
   const skipSystemServiceBuild = env.WANEX_SKIP_SYSTEM_SERVICE_BUILD === "1"
+
+  await ensureBrowserAssetsBuilt({ env })
 
   for (const step of createPackageTestSteps({
     skipSystemServiceBuild,

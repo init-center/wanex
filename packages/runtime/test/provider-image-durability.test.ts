@@ -103,7 +103,7 @@ describe("durable direct conversation images", () => {
     const execution = { ...f.execution, workerId: "new-owner", leaseToken: job!.leaseToken!, attemptId: started.attempt.id }
     const result = await new WanexAgentRunner({ session, provider }).executeTurn({ execution, heartbeat: async () => {} })
     expect(result.outcome).toBe("succeeded")
-    expect(read).toHaveBeenCalledTimes(1)
+    expect(read).not.toHaveBeenCalled()
     expect(provider.calls).toBe(1)
     const invocation = (await storage.listProviderInvocations({ turnId: execution.turnId }))[0]!
     expect(invocation.attemptId).toBe(f.execution.attemptId)

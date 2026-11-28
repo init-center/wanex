@@ -175,7 +175,6 @@ export interface ViewModel {
   readonly commandPalette: CommandPaletteViewModel
   readonly providerRunGate: ProviderRunGateViewModel
   readonly diagnostics: readonly Diagnostic[]
-  readonly actions: readonly ActionDescriptor[]
 }
 
 export interface SettingsViewModel {
@@ -297,32 +296,6 @@ export interface IntegrationSettingsViewModel {
   readonly rendererMayOpenStorage: boolean
   readonly rendererMayReceiveStorePath: boolean
   readonly rendererMayReceiveServiceBinaryPath: boolean
-}
-
-export interface ActionDescriptor {
-  readonly id: Action["type"]
-  readonly label: string
-  readonly mutatesState: boolean
-  readonly fields: readonly ActionFieldDescriptor[]
-  readonly commandInput?: CommandActionInputDescriptor
-}
-
-export interface CommandActionInputDescriptor {
-  readonly paletteState: CommandPaletteViewModel["state"]
-  readonly commands: readonly CommandPaletteItem[]
-}
-
-export interface ActionFieldDescriptor {
-  readonly name: string
-  readonly label: string
-  readonly required: boolean
-  readonly kind: "text" | "textarea" | "select"
-  readonly options?: readonly ActionFieldOption[]
-}
-
-export interface ActionFieldOption {
-  readonly value: string
-  readonly label: string
 }
 
 export interface RecentSessionRow {

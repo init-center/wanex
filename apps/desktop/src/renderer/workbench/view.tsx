@@ -49,18 +49,24 @@ function BrowserView({ id, bridge, visible, onTitle, onAdopt, initialUrl, onOpen
   }, [bridge, id]);
   useLayoutEffect(() => {
     const node = viewport.current; if (!node || !state) return;
+    if (!visible) {
+      void bridge.request({ type: "browser-bounds", id, bounds: null }).catch(() => {});
+      return;
+    }
     let scheduled = 0;
     let lastBounds: string | undefined;
+    const overlaySelector = 'dialog[open], [role="alertdialog"], [role="dialog"]:not([data-ui-workbench]), [role="menu"], [role="listbox"]';
+    const overlayCandidateSelector = 'dialog, [role="alertdialog"], [role="dialog"], [role="menu"], [role="listbox"]';
     const surfaces = [node.closest('[data-ui-workbench-tool-pane]'), node.closest('[data-ui-workbench]'), node.closest('[data-ui-layout]')].filter((element): element is HTMLElement => element instanceof HTMLElement);
     const update = () => {
       cancelAnimationFrame(scheduled);
       scheduled = requestAnimationFrame(() => {
-        const blocked = [...document.querySelectorAll('dialog[open], [role="alertdialog"], [role="dialog"]:not([data-ui-workbench]), [role="menu"], [role="listbox"]')].some(element =>
+        const blocked = [...document.querySelectorAll(overlaySelector)].some(element =>
           element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden" && !element.closest('[hidden], [inert], [data-closed]'));
         const rect = node.getBoundingClientRect();
         const width = Math.max(0, Math.min(Math.floor(rect.width), window.innerWidth - Math.ceil(rect.left)));
         const height = Math.max(0, Math.min(Math.floor(rect.height), window.innerHeight - Math.ceil(rect.top)));
-        const bounds = visible && !blocked && width > 0 && height > 0 ? { x: Math.ceil(rect.left), y: Math.ceil(rect.top), width, height } : null;
+        const bounds = !blocked && width > 0 && height > 0 ? { x: Math.ceil(rect.left), y: Math.ceil(rect.top), width, height } : null;
         const key = JSON.stringify(bounds);
         if (key !== lastBounds) {
           lastBounds = key;
@@ -68,12 +74,36 @@ function BrowserView({ id, bridge, visible, onTitle, onAdopt, initialUrl, onOpen
         }
         // Transforms and moving grid tracks change position without resizing this
         // viewport. Follow finite pane/layout motion; never poll at rest.
-        if (visible && surfaces.some(surface => surface.getAnimations().some(animation =>
+        if (surfaces.some(surface => surface.getAnimations().some(animation =>
           animation.playState === "running" && Number.isFinite(animation.effect?.getComputedTiming().endTime)))) update();
       });
     };
+    const isOverlayRelevantNode = (candidate: Node | null): boolean => {
+      if (!(candidate instanceof Element)) return false;
+      if (candidate.closest("[data-ui-conversation-timeline], [data-ui-team-timeline]") !== null) {
+        return candidate.matches(overlayCandidateSelector) || candidate.querySelector(overlayCandidateSelector) !== null;
+      }
+      return candidate.matches(overlayCandidateSelector) || candidate.querySelector(overlayCandidateSelector) !== null;
+    };
+    const mutation = new MutationObserver((records) => {
+      for (const record of records) {
+        if (record.type === "attributes") {
+          if (record.target instanceof Element && (record.target.matches(overlayCandidateSelector) || record.target.querySelector(overlayCandidateSelector) !== null)) {
+            update();
+            return;
+          }
+        } else if (record.type === "childList") {
+          for (const added of record.addedNodes) {
+            if (isOverlayRelevantNode(added)) { update(); return; }
+          }
+          for (const removed of record.removedNodes) {
+            if (isOverlayRelevantNode(removed)) { update(); return; }
+          }
+        }
+      }
+    });
     const resize = new ResizeObserver(update); resize.observe(node);
-    const mutation = new MutationObserver(update); mutation.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open", "role", "data-open", "hidden", "inert", "data-closed"] });
+    mutation.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open", "role", "data-open", "hidden", "inert", "data-closed"] });
     const transition = (event: Event) => { if (surfaces.includes(event.target as HTMLElement)) update(); };
     const motionEvents = ["transitionrun", "transitionend", "transitioncancel", "animationstart", "animationend", "animationcancel"];
     for (const surface of surfaces) for (const type of motionEvents) surface.addEventListener(type, transition);

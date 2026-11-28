@@ -419,6 +419,24 @@ export async function startAssistantHostInternal(
         ),
       },
       runtimeContextResolver: async (request, defaultContext) => {
+        const sessionCache = new Map<string, ReturnType<typeof runtime.storage.getSession>>();
+        const getSessionOnce = (sessionId: string) => {
+          let cached = sessionCache.get(sessionId);
+          if (cached === undefined) {
+            cached = runtime.storage.getSession(sessionId);
+            sessionCache.set(sessionId, cached);
+          }
+          return cached;
+        };
+        const turnCache = new Map<string, ReturnType<typeof runtime.storage.getSessionTurn>>();
+        const getSessionTurnOnce = (turnId: string) => {
+          let cached = turnCache.get(turnId);
+          if (cached === undefined) {
+            cached = runtime.storage.getSessionTurn(turnId);
+            turnCache.set(turnId, cached);
+          }
+          return cached;
+        };
         const child = await childTaskContext(runtime.storage, delegationStorage, request);
         const planProposal = child === undefined ? await readApprovedPlanExecution(planStorage, request) : undefined;
         const planExecution = planProposal !== undefined;
@@ -453,7 +471,7 @@ export async function startAssistantHostInternal(
           // workspace. Other background origins retain their original boundary.
           const skillRequest = child?.sourceRequest ?? request;
           const existingBinding = skillRequest.executionBinding ??
-            (skillRequest.phase === "admission" ? (await runtime.storage.getSessionTurn(skillRequest.turnId))?.executionBinding : undefined);
+            (skillRequest.phase === "admission" ? (await getSessionTurnOnce(skillRequest.turnId))?.executionBinding : undefined);
           const selectedSkillFolders = workspace && skillRequest.phase === "admission" && !existingBinding
             ? await workspace.selectedSkillFolders(skillRequest.sessionId) : undefined;
           const skillAdmission = await resolveSkillLibraryContext(runtime.storage, skillLibrary, skillRequest.phase, existingBinding, profileContext?.definition.skills, selectedSkillFolders);
@@ -530,7 +548,7 @@ export async function startAssistantHostInternal(
               tools.register(readMemory);
               ordinaryMemoryPolicy = memoryReadPolicy(readMemory);
             }
-            if ((await runtime.storage.getSession(request.sessionId))?.scope === undefined) {
+            if ((await getSessionOnce(request.sessionId))?.scope === undefined) {
               if (request.phase === "admission" || hasToolNamed(request.executionBinding, LIST_SCHEDULES_TOOL)) {
                 tools ??= new ToolRegistry();
                 tools.register(createListSchedulesTool({ getSchedules: () => shell?.schedules }));
@@ -556,7 +574,7 @@ export async function startAssistantHostInternal(
             memberContext === undefined &&
             !planning &&
             (request.origin?.kind === "interactive" || scheduledTurn) &&
-            (await runtime.storage.getSession(request.sessionId))?.scope === undefined
+            (await getSessionOnce(request.sessionId))?.scope === undefined
           ) {
             if (request.phase === "admission" || hasToolNamed(request.executionBinding, RENDER_UI_CARD_TOOL)) {
               tools ??= new ToolRegistry();
@@ -615,7 +633,7 @@ export async function startAssistantHostInternal(
               : undefined;
           if (child === undefined && memberContext === undefined &&
             ((request.origin === undefined || request.origin.kind === "interactive") || planExecution) &&
-            (await runtime.storage.getSession(request.sessionId))?.scope === undefined &&
+            (await getSessionOnce(request.sessionId))?.scope === undefined &&
             (request.phase === "admission" || hasUserInput(request.executionBinding))) {
             tools ??= new ToolRegistry();
             tools.register(createUserInputTool());
@@ -623,7 +641,7 @@ export async function startAssistantHostInternal(
           if (planProposal && (request.phase === "admission" || hasPlanProgress(request.executionBinding))) {
             tools ??= new ToolRegistry();
             tools.register(createPlanProgressTool({ storage: {
-              getSessionTurn: turnId => runtime.storage.getSessionTurn(turnId),
+              getSessionTurn: turnId => getSessionTurnOnce(turnId),
               getPlanProposal: request => planStorage.getPlanProposal(request),
             }, proposal: planProposal,
               sessionId: request.sessionId, inputId: request.inputId, turnId: request.turnId }));

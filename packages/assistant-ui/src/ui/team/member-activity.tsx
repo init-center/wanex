@@ -15,6 +15,7 @@ import {
 import { ApprovalPanel } from "../conversation/approval.js";
 import { RecoveryPanel } from "../conversation/recovery.js";
 import { useAppTranslation } from "../../i18n/provider.js";
+import { useTransientAssistant } from "../shell/transient-stream-store.js";
 import styles from "./styles.module.css";
 import buttons from "../primitives/styles.module.css";
 
@@ -42,6 +43,7 @@ export function TeamMemberActivity({
 }): ReactNode {
   const conversation = member.conversation;
   const accessKey = useOperationAccessKey(conversation.sessionId, snapshot.workspaceFolders);
+  const transientAssistant = useTransientAssistant(conversation);
   if (!conversation.operation) return null;
   const rowIds = new Set(conversation.operation.transcript.rows.map((row) => row.key));
   const rows = conversation.operation.transcript.rows
@@ -50,12 +52,7 @@ export function TeamMemberActivity({
       ({ key, ...row }) =>
         conversation.historyRows.find((item) => item.id === key) ?? { ...row, id: key },
     );
-  const stream =
-    conversation.transientAssistant?.parts.map((part, index) => ({
-      ...part,
-      key: `stream:${index}`,
-    })) ?? [];
-  const text = assistantStreamText(conversation.transientAssistant);
+  const text = assistantStreamText(transientAssistant);
   const active = !conversation.operation.capabilities.terminal;
   return (
     <section
@@ -71,7 +68,7 @@ export function TeamMemberActivity({
           conversation={conversation}
           childTasks={conversation.operation.childTasks ?? []}
           dispatch={dispatch}
-          parts={[...rows.flatMap((row) => row.parts), ...stream]}
+          parts={rows.flatMap((row) => row.parts)}
           showFeedback
           preserveReading={preserveReading}
           compactTerminal={interrupted}

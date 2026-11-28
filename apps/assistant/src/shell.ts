@@ -957,16 +957,35 @@ async function readSessionTranscript(
   const [changedHistory, localizedHistory] = await Promise.all([
     attachWorkspaceChanges(projected, transcript, workspaceReview),
     attachConversationActivityMessages(sessionId, projected, activityPresentation),
-    Promise.all(
-      turnIds.map(async (turnId) => {
-        const [selection, childTasks] = await Promise.all([
-          assistants?.read({ sessionId, turnId }),
-          tasks?.read({ sessionId, turnId }),
-        ]);
-        if (selection) authors.set(turnId, selection.assistant);
-        if (childTasks?.length) tasksByTurn.set(turnId, childTasks);
-      }),
-    ),
+    (async () => {
+      if (turnIds.length === 0) return;
+      const [assistantSelections, taskGroups] = await Promise.all([
+        assistants?.readMany
+          ? assistants.readMany({ sessionId, turnIds })
+          : assistants
+            ? Promise.all(
+                turnIds.map(async (turnId) => [turnId, await assistants.read({ sessionId, turnId })] as const),
+              ).then((entries) => new Map(entries))
+            : undefined,
+        tasks?.readMany
+          ? tasks.readMany({ sessionId, turnIds })
+          : tasks
+            ? Promise.all(
+                turnIds.map(async (turnId) => [turnId, await tasks.read({ sessionId, turnId })] as const),
+              ).then((entries) => new Map(entries))
+            : undefined,
+      ]);
+      if (assistantSelections) {
+        for (const [turnId, selection] of assistantSelections) {
+          authors.set(turnId, selection.assistant);
+        }
+      }
+      if (taskGroups) {
+        for (const [turnId, childTasks] of taskGroups) {
+          if (childTasks.length) tasksByTurn.set(turnId, childTasks);
+        }
+      }
+    })(),
   ]);
   const sourceById = new Map(
     transcript.rows.map((row) => [conversationHistoryRowId(sessionId, row), row]),

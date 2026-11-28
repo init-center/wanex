@@ -152,7 +152,8 @@ export async function routeWebRequest(request: WebRequestContext): Promise<void>
             ? {}
             : { channelSettingsPath: request.channelSettingsPath }),
           hostSessionToken: request.hostSessionToken,
-          windowChrome: request.windowChrome
+          windowChrome: request.windowChrome,
+          ...(request.browserAssets.scriptModule ? { scriptModule: true } : {})
         })
       )
       return
@@ -160,31 +161,8 @@ export async function routeWebRequest(request: WebRequestContext): Promise<void>
     if (request.request.method === "GET" && tryServePwaAsset(path, request.response)) {
       return
     }
-    if (request.request.method === "GET" && path === CLIENT_SCRIPT_PATH) {
-      sendJavascript(request.response, request.browserAssets.clientScript)
+    if (request.request.method === "GET" && tryServeBrowserAsset(path, request.browserAssets, request.response)) {
       return
-    }
-    if (request.request.method === "GET" && path === STYLESHEET_PATH) {
-      sendCss(request.response, request.browserAssets.stylesheet)
-      return
-    }
-    if (request.request.method === "GET" && path === DIAGRAM_SCRIPT_PATH) {
-      sendDiagramScript(request.response, request.browserAssets.diagramScript)
-      return
-    }
-    if (request.request.method === "GET" && path === "/assets/diagram.html") {
-      sendDiagramDocument(request.response)
-      return
-    }
-    if (request.request.method === "GET" && path === "/assets/card-sandbox.html") {
-      sendCardSandboxDocument(request.response)
-      return
-    }
-    if (request.request.method === "GET" && request.browserAssets.terminalFrame) {
-      const frame = request.browserAssets.terminalFrame;
-      if (path === "/assets/terminal.html") { sendTerminalDocument(request.response); return; }
-      if (path === "/assets/terminal.js") { sendDiagramScript(request.response, frame.script); return; }
-      if (path === "/assets/terminal.css") { sendTerminalCss(request.response, frame.stylesheet); return; }
     }
     if (path === request.eventStreamPath) {
       if (request.request.method !== "GET") {
@@ -537,6 +515,63 @@ function requireHostSession(request: WebRequestContext): void {
     request: request.request,
     expected: request.hostSessionToken
   })
+}
+
+const SAFE_CHUNK_PATH = /^\/assets\/chunks\/[A-Za-z0-9._-]+\.js$/
+
+export function tryServeBrowserAsset(
+  path: string,
+  browserAssets: WebRequestContext["browserAssets"],
+  response: ServerResponse,
+): boolean {
+  if (path === CLIENT_SCRIPT_PATH) {
+    const content = browserAssets.readAsset?.(path) ?? browserAssets.clientScript
+    sendJavascript(response, content)
+    return true
+  }
+  if (path === STYLESHEET_PATH) {
+    const content = browserAssets.readAsset?.(path) ?? browserAssets.stylesheet
+    sendCss(response, content)
+    return true
+  }
+  if (path === DIAGRAM_SCRIPT_PATH) {
+    const content = browserAssets.readAsset?.(path) ?? browserAssets.diagramScript
+    sendDiagramScript(response, content)
+    return true
+  }
+  if (SAFE_CHUNK_PATH.test(path) && browserAssets.readAsset !== undefined) {
+    const content = browserAssets.readAsset(path)
+    if (content !== null) {
+      sendJavascript(response, content)
+      return true
+    }
+  }
+  if (path === "/assets/diagram.html") {
+    sendDiagramDocument(response)
+    return true
+  }
+  if (path === "/assets/card-sandbox.html") {
+    sendCardSandboxDocument(response)
+    return true
+  }
+  if (browserAssets.terminalFrame) {
+    const frame = browserAssets.terminalFrame
+    if (path === "/assets/terminal.html") {
+      sendTerminalDocument(response)
+      return true
+    }
+    if (path === "/assets/terminal.js") {
+      const content = browserAssets.readAsset?.(path) ?? frame.script
+      sendDiagramScript(response, content)
+      return true
+    }
+    if (path === "/assets/terminal.css") {
+      const content = browserAssets.readAsset?.(path) ?? frame.stylesheet
+      sendTerminalCss(response, content)
+      return true
+    }
+  }
+  return false
 }
 
 export function tryServePwaAsset(path: string, response: ServerResponse): boolean {

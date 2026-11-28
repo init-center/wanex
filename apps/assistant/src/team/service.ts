@@ -107,15 +107,16 @@ export function createTeamConversationService(options: {
       if (options.port === undefined) {
         throw new Error("Team conversations are not configured");
       }
-      const page = await options.port.readConversationPage({
-        conversationId,
-        limit: 1,
-      });
-      if (page === null) {
+      const conversation =
+        options.port.readConversationSummary !== undefined
+          ? await options.port.readConversationSummary(conversationId)
+          : (await options.port.readConversationPage({ conversationId, limit: 1 }))?.conversation ??
+            null;
+      if (conversation === null) {
         throw new Error(`Team conversation does not exist: ${conversationId}`);
       }
       await selectTeam(options.state, conversationId);
-      return page.conversation;
+      return conversation;
     },
     async createConversation(request) {
       const port = requiredPort(options.port);

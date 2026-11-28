@@ -24,6 +24,7 @@ export interface DocumentOptions {
   readonly channelSettingsPath?: string;
   readonly hostSessionToken: string;
   readonly windowChrome: WebWindowChrome;
+  readonly scriptModule?: boolean;
 }
 
 export function renderDocument(
@@ -49,7 +50,7 @@ export function renderDocument(
     "</head>",
     "<body>",
     `<div data-app-root></div>`,
-    `<script src="${CLIENT_SCRIPT_PATH}" data-app-client data-request-path="${escapeAttribute(options.requestPath)}" data-event-stream-path="${escapeAttribute(options.eventStreamPath)}"${optionalDataAttribute("attachment-path", options.attachmentPath)}${optionalDataAttribute("resource-delivery-prepare-path", options.resourceDeliveryPreparePath)}${optionalDataAttribute("provider-management-path", options.providerManagementPath)}${optionalDataAttribute("model-catalog-refresh-path", options.modelCatalogRefreshPath)}${optionalDataAttribute("capability-setup-path", options.capabilitySetupPath)}${optionalDataAttribute("mcp-settings-path", options.mcpSettingsPath)}${optionalDataAttribute("skill-settings-path", options.skillSettingsPath)}${optionalDataAttribute("audio-transcription-path", options.audioTranscriptionPath)}${optionalDataAttribute("audio-speech-path", options.audioSpeechPath)}${optionalDataAttribute("channel-settings-path", options.channelSettingsPath)} data-host-session-token="${escapeAttribute(options.hostSessionToken)}"></script>`,
+    `<script${options.scriptModule ? ' type="module"' : ""} src="${CLIENT_SCRIPT_PATH}" data-app-client data-request-path="${escapeAttribute(options.requestPath)}" data-event-stream-path="${escapeAttribute(options.eventStreamPath)}"${optionalDataAttribute("attachment-path", options.attachmentPath)}${optionalDataAttribute("resource-delivery-prepare-path", options.resourceDeliveryPreparePath)}${optionalDataAttribute("provider-management-path", options.providerManagementPath)}${optionalDataAttribute("model-catalog-refresh-path", options.modelCatalogRefreshPath)}${optionalDataAttribute("capability-setup-path", options.capabilitySetupPath)}${optionalDataAttribute("mcp-settings-path", options.mcpSettingsPath)}${optionalDataAttribute("skill-settings-path", options.skillSettingsPath)}${optionalDataAttribute("audio-transcription-path", options.audioTranscriptionPath)}${optionalDataAttribute("audio-speech-path", options.audioSpeechPath)}${optionalDataAttribute("channel-settings-path", options.channelSettingsPath)} data-host-session-token="${escapeAttribute(options.hostSessionToken)}"></script>`,
     "</body>",
     "</html>",
   ].join("");

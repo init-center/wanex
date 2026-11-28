@@ -1,8 +1,9 @@
 import { build } from "vite-plus"
 import { createBuildGraph } from "./graph.mjs"
 
-export function browserConfig({ root, entry, outDir, fileName = "app.js", format = "iife", minify = true,
+export function browserConfig({ root, entry, outDir, fileName = "app.js", format = "iife", codeSplitting = false, minify = true,
   plugins = [], define = {}, banner, write = true, cssModules }) {
+  const split = codeSplitting && format === "es"
   return {
     configFile: false, root, publicDir: false, plugins, define: { "process.env.NODE_ENV": JSON.stringify("production"), ...define },
     css: { modules: cssModules },
@@ -15,16 +16,36 @@ export function browserConfig({ root, entry, outDir, fileName = "app.js", format
       cssTarget: ["chrome123", "firefox120", "safari17.5"],
       outDir, emptyOutDir: false, write, sourcemap: false,
       minify, cssMinify: minify, cssCodeSplit: false, copyPublicDir: false,
-      lib: { entry, name: "WanexClient", formats: [format], fileName: () => fileName, cssFileName: fileName.replace(/\.js$/, "") },
-      rolldownOptions: { plugins: banner === undefined ? [] : [{
-        name: "wanex-browser-license-banner",
-        generateBundle(_options, bundle) {
-          for (const chunk of Object.values(bundle)) if (chunk.type === "chunk" && chunk.isEntry) chunk.code = `${banner}\n${chunk.code}`;
+      ...(split
+        ? {}
+        : { lib: { entry, name: "WanexClient", formats: [format], fileName: () => fileName, cssFileName: fileName.replace(/\.js$/, "") } }),
+      rolldownOptions: {
+        ...(split ? { input: entry } : {}),
+        plugins: banner === undefined ? [] : [{
+          name: "wanex-browser-license-banner",
+          generateBundle(_options, bundle) {
+            for (const chunk of Object.values(bundle)) if (chunk.type === "chunk" && chunk.isEntry) chunk.code = `${banner}\n${chunk.code}`;
+          },
+        }],
+        experimental: { attachDebugInfo: "none" },
+        onwarn(warning, warn) {
+          // These are browser-only bundles; React server-component directives have no role here.
+          if (warning.code !== "MODULE_LEVEL_DIRECTIVE") warn(warning)
         },
-      }], experimental: { attachDebugInfo: "none" }, onwarn(warning, warn) {
-        // These are browser-only bundles; React server-component directives have no role here.
-        if (warning.code !== "MODULE_LEVEL_DIRECTIVE") warn(warning)
-      }, output: { codeSplitting: false, minify } },
+        output: split
+          ? {
+              format: "es",
+              codeSplitting: true,
+              entryFileNames: fileName,
+              chunkFileNames: "chunks/[name]-[hash].js",
+              assetFileNames: (assetInfo) =>
+                assetInfo.names?.some((name) => name.endsWith(".css"))
+                  ? fileName.replace(/\.js$/, ".css")
+                  : "assets/[name]-[hash][extname]",
+              minify,
+            }
+          : { codeSplitting: false, minify },
+      },
     }
   }
 }

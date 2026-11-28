@@ -82,6 +82,7 @@ export interface ConversationScrollOwnership {
   readonly cancelHistoryPrepend: () => void;
   readonly pauseFollowing: () => void;
   readonly isFollowing: () => boolean;
+  readonly syncScrollPosition: () => void;
 }
 
 export function useConversationScrollOwnership({
@@ -401,6 +402,7 @@ export function useConversationScrollOwnership({
   return {
     isFollowing: () => followLatest.current,
     pauseFollowing,
+    syncScrollPosition: maintainScrollPosition,
     viewportRef,
     contentRef,
     showJumpToLatest,

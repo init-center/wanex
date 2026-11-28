@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { ConversationViewModel } from "../../application/model.js";
 import type { DispatchAction } from "../shared/action.js";
 import { useAppTranslation } from "../../i18n/provider.js";
+import { useTransientAssistant } from "../shell/transient-stream-store.js";
 
 export function ConversationFeedback({ conversation, dispatch, progressInSummary = false, terminalAfterAnswer = false }: {
   readonly conversation: ConversationViewModel;
@@ -18,7 +19,7 @@ export function ConversationFeedback({ conversation, dispatch, progressInSummary
     part.type === "tool" && ["running", "waiting", "approved", "approval_required"].includes(part.state),
   )) ?? false;
   const awaitingApproval = (operation?.approvals?.items.length ?? 0) > 0;
-  const streaming = conversation.transientAssistant;
+  const streaming = useTransientAssistant(conversation);
   const waitingForModel = state === "running" && streaming?.phase !== "reconnecting" && !toolsActive && !awaitingApproval;
   const key = `${conversation.sessionId}:${conversation.operationId}:${state}:${toolsActive}:${awaitingApproval}:${streaming?.lastSequence ?? ""}`;
   const [slowKey, setSlowKey] = useState<string>();

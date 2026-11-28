@@ -13,7 +13,8 @@
     "./generated/diagram-script": "./src/generated/diagram-script.ts",
     "./generated/stylesheet": "./src/generated/stylesheet.ts",
     "./styles.css": "./src/assets/styles.css",
-    "./icons": "./src/ui/icons/index.ts"
+    "./icons": "./src/ui/icons/index.ts",
+    "./magic-tree-qr": "./src/client/magic-tree-qr.ts"
   },
   "scripts": {
     "build:browser": "node ./scripts/build-browser.mjs",
@@ -28,6 +29,7 @@
     "i18next": "26.4.2",
     "lucide-react": "^1.28.0",
     "mermaid": "^12.2.0",
+    "motion": "14.6.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-i18next": "17.0.15",
@@ -39,7 +41,6 @@
   "devDependencies": {
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
-    "happy-dom": "^21.0.4",
-    "motion": "14.6.0"
+    "happy-dom": "^21.0.4"
   }
 }

@@ -2,6 +2,7 @@
 import { dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 import { runProcessStep } from "./process-step.mjs"
+import { ensureBrowserAssetsBuilt } from "./ensure-browser-assets.mjs"
 
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)))
 
@@ -34,6 +35,7 @@ export function createEvalHarnessStep(
 }
 
 export async function runEvalHarness(forwardedArgs = []) {
+  await ensureBrowserAssetsBuilt()
   await runProcessStep(createEvalHarnessStep(forwardedArgs), {
     cwd: rootDir,
     log: false

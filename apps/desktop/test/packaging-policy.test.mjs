@@ -1,7 +1,7 @@
 import { verifyTerminalArtifact } from "../scripts/terminal-artifact.mjs";
 import { formatWanexDesktopError } from "../src/errors.ts";
 import { createPackage } from "@electron/asar";
-import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -178,12 +178,12 @@ describe("Desktop packaging policy", () => {
   it("builds one dependency-free application bundle with a private preload", async () => {
     const built = await buildDesktop(desktopStageTarget);
     const terminal = await verifyTerminalArtifact(join(stagingDir, "terminal"), desktopStageTarget);
-    expect(built).toEqual({
+    expect(built).toMatchObject({
       kind: "wanex.desktop.staging-receipt",
-      fileCount: terminal.files.length + 4,
       bytes: expect.any(Number),
       hasNodeModules: false,
     });
+    expect(built.fileCount).toBeGreaterThanOrEqual(terminal.files.length + 9);
     const manifest = JSON.parse(
       await readFile(join(stagingDir, "package.json"), "utf8"),
     );
@@ -191,7 +191,18 @@ describe("Desktop packaging policy", () => {
     expect(manifest).not.toHaveProperty("dependencies");
     const main = await readFile(join(stagingDir, "main.cjs"), "utf8");
     const preload = await readFile(join(stagingDir, "preload.cjs"), "utf8");
-    expect(main).toContain("data-ui-product-renderer");
+    const chunkNames = (await readdir(join(stagingDir, "assets", "chunks"))).filter((name) =>
+      name.endsWith(".js"),
+    );
+    const rendererBundleText = [
+      await readFile(join(stagingDir, "assets", "app.js"), "utf8"),
+      ...(await Promise.all(
+        chunkNames.map((name) => readFile(join(stagingDir, "assets", "chunks", name), "utf8")),
+      )),
+    ].join("\n");
+    expect(rendererBundleText).toContain("data-ui-product-renderer");
+    expect(main).not.toContain("data-ui-product-renderer");
+    expect(main).not.toContain("WANEX_DESKTOP_PROOF_");
     expect(preload).toContain("wanexServer");
     expect(preload).toContain("contextBridge");
     expect(preload).not.toContain(workspaceRoot);
@@ -340,20 +351,23 @@ describe("Desktop packaging policy", () => {
         recursive: true,
       }),
     ]);
-    await expect(
-      auditPackagedDesktop({
-        packageDir: root,
-        stagedNativeDir,
-        stagedCredentialDir,
-        ...desktopStageTarget,
-      }),
-    ).resolves.toMatchObject({
+    const packaged = await auditPackagedDesktop({
+      packageDir: root,
+      stagedNativeDir,
+      stagedCredentialDir,
+      ...desktopStageTarget,
+    });
+    expect(packaged).toMatchObject({
       hasApplicationNodeModules: false,
       hasAsarUnpacked: false,
-      asarEntryCount: 3,
       nativeFileCount: 2,
       credentialFileCount: 2,
     });
+    expect(packaged.asarEntryCount).toBeGreaterThanOrEqual(9);
+    const mainBundle = await readFile(join(stagingDir, "main.cjs"), "utf8");
+    expect(mainBundle).not.toContain("WANEX_DESKTOP_PROOF_");
+    expect(mainBundle).not.toContain("Bundled provider marks: LobeHub");
+    expect(mainBundle.length).toBeLessThan(6_000_000);
     await writeFile(
       join(resources, "credentials", "keyring.node"),
       "tampered",

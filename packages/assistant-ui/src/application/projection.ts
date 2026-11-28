@@ -10,7 +10,6 @@ import {
   resolveSelectedSessionTitle
 } from "./sessions/projection.js"
 import { projectCommandPalette } from "./commands/palette/projection.js"
-import { buildActions } from "./view/actions.js"
 import {
   projectAttachmentInput,
   projectSettings
@@ -152,13 +151,7 @@ export function buildViewModel(
     executionActivity: snapshot.executionActivity,
     commandPalette,
     providerRunGate,
-    diagnostics: snapshot.diagnostics,
-    actions: buildActions({
-      recentSessions,
-      archivedSessions,
-      modelEndpoints: settings.profile.endpoints,
-      commandPalette
-    })
+    diagnostics: snapshot.diagnostics
   }
 }
 

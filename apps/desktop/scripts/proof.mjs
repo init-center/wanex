@@ -134,7 +134,7 @@ export async function proveDesktop(options = parseDesktopProofOptions([])) {
   let activeProviderRequestOffset = 0;
   let accepted = false;
   try {
-    const buildReceipt = options.suite === "integration" ? await packageDesktop() : await reuseDesktopProofPackage();
+    const buildReceipt = options.suite === "integration" ? await packageDesktop({ includeAcceptance: true }) : await reuseDesktopProofPackage();
     const installed = await materializeInstalledDesktop({
       sourcePackageDir: buildReceipt.packaged.packageDir,
       installationRoot: join(proofRoot, "已安装 Wanex Desktop"),

@@ -140,6 +140,52 @@ export function createConversationAssistants(storage: CoreStore, ranker?: LocalM
       if (!profile) throw new Error("Conversation assistant is unavailable");
       return { assistant: summarizeAssistant(profile), overrides: overrides(origin) };
     },
+    async readMany(request) {
+      const results = new Map<string, import("@wanex/assistant/assistants").ConversationAssistantSelection>();
+      if (request.turnIds.length === 0) return results;
+      const session = await storage.getSession(request.sessionId);
+      if (session === null) throw new Error("Assistant conversation is unavailable");
+      if (session.scope !== undefined) return results;
+      const turns = await storage.listSessionTurns({ sessionId: request.sessionId, limit: 1000 });
+      const turnsById = new Map(turns.map((turn) => [turn.id, turn]));
+      const versionCache = new Map<string, Promise<Awaited<ReturnType<typeof readStoredAssistantVersion>>>>();
+      const loadVersion = (id: string, revision: number) => {
+        const cacheKey = `${id}:${revision}`;
+        let cached = versionCache.get(cacheKey);
+        if (cached === undefined) {
+          cached = readStoredAssistantVersion(storage, id, revision);
+          versionCache.set(cacheKey, cached);
+        }
+        return cached;
+      };
+      await Promise.all(
+        request.turnIds.map(async (turnId) => {
+          const turn = turnsById.get(turnId) ?? (await storage.getSessionTurn(turnId));
+          if (!turn) return;
+          if (turn.sessionId !== request.sessionId) {
+            throw new Error("Assistant execution belongs to another conversation");
+          }
+          const input = (
+            await storage.readSessionTurnQueue({ sessionId: request.sessionId, lookupTurnId: turn.id })
+          ).lookup?.input;
+          if (!input || input.sessionId !== request.sessionId) {
+            throw new Error("Assistant source is unavailable");
+          }
+          const selected = selection(input.origin);
+          if (!selected) {
+            results.set(turnId, { assistant: null });
+            return;
+          }
+          const profile = await loadVersion(selected.id, selected.revision);
+          if (!profile) throw new Error("Conversation assistant is unavailable");
+          results.set(turnId, {
+            assistant: summarizeAssistant(profile),
+            overrides: overrides(input.origin),
+          });
+        }),
+      );
+      return results;
+    },
   };
 }
 

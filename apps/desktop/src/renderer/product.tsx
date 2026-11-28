@@ -9,9 +9,11 @@ import {
   X,
 } from "@wanex/assistant-ui/icons";
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -54,7 +56,7 @@ import { resolveLocale, type AppLocale } from "@wanex/assistant-ui/localization"
 import type { DesktopLocalizationBridge } from "../localization/bridge.js";
 import { DesktopLanguageProvider, desktopDisplayError, useDesktopTranslation, type DesktopDisplayError } from "./i18n.js";
 
-export function ProductRenderer({
+export const ProductRenderer = memo(function ProductRenderer({
   createLocalAssistantClient,
   assistantLocationClient,
   serverProfileClient,
@@ -93,7 +95,7 @@ export function ProductRenderer({
       />
     </DesktopLanguageProvider>
   );
-}
+});
 
 function ProductContents({ createLocalAssistantClient, assistantLocationClient, serverProfileClient, mobileAccessClient, locale, clientLanguages, onLanguageChange }: {
   readonly createLocalAssistantClient: () => AssistantClient;
@@ -162,6 +164,47 @@ function ProductContents({ createLocalAssistantClient, assistantLocationClient, 
       setSettingsRequest({ id: requestSequence.current, section: "connections" });
     }
   }, [serverProfileClient]);
+  const handleProfilesChanged = useCallback((value: readonly DesktopServerProfile[]) => {
+    setProfiles(value);
+    setProfilesError(undefined);
+  }, []);
+  const connectionSettings = useMemo<AppProps["connectionSettings"]>(
+    () =>
+      serverProfileClient === undefined
+        ? undefined
+        : {
+            label: t("connections"),
+            busy: connectionsBusy,
+            canLeave: canLeaveConnections,
+            content: (
+              <ConnectionsSection
+                client={serverProfileClient}
+                {...(mobileAccessClient === undefined ? {} : { mobileAccessClient })}
+                profiles={profiles}
+                loading={profilesLoading}
+                loadError={
+                  profilesError === undefined
+                    ? undefined
+                    : (profilesError.detail ?? t(profilesError.key))
+                }
+                onPendingChange={onConnectionPending}
+                onProfilesChanged={handleProfilesChanged}
+              />
+            ),
+          },
+    [
+      serverProfileClient,
+      t,
+      connectionsBusy,
+      canLeaveConnections,
+      mobileAccessClient,
+      profiles,
+      profilesLoading,
+      profilesError,
+      onConnectionPending,
+      handleProfilesChanged,
+    ],
+  );
   return (
     <div className="desktop-renderer" data-ui-product-renderer data-ui-surface="assistant" data-theme={theme} lang={locale}>
       <div className="workspace-viewport">
@@ -182,13 +225,7 @@ function ProductContents({ createLocalAssistantClient, assistantLocationClient, 
           onSettingsRequestHandled={consumeSettingsRequest}
           openShortcutsRequest={shortcutsRequest}
           onShortcutsRequestHandled={consumeShortcutsRequest}
-          connectionSettings={serverProfileClient === undefined ? undefined : {
-            label: t("connections"), busy: connectionsBusy, canLeave: canLeaveConnections,
-            content: <ConnectionsSection client={serverProfileClient} {...(mobileAccessClient === undefined ? {} : { mobileAccessClient })} profiles={profiles} loading={profilesLoading}
-              loadError={profilesError === undefined ? undefined : profilesError.detail ?? t(profilesError.key)}
-              onPendingChange={onConnectionPending}
-              onProfilesChanged={value => { setProfiles(value); setProfilesError(undefined); }} />,
-          }}
+          connectionSettings={connectionSettings}
         />
       </div>
 
@@ -238,7 +275,7 @@ export function AssistantWorkspace(props: WorkspaceProps): ReactNode {
 function DirectoryWorkspace({ directory, profiles, profilesLoading, locationClient, onManageServers, onOpenSettings, onOpenShortcuts,
   onThemeChange, onLanguageChange, clientLanguages, locationTriggerRef, connectionSettings, openSettingsRequest, openSettingsSection, onSettingsRequestHandled, openShortcutsRequest, onShortcutsRequestHandled }: WorkspaceProps & { readonly directory: AssistantDirectory }): ReactNode {
   const t = useDesktopTranslation();
-  useSyncExternalStore(directory.subscribe, directory.version, directory.version);
+  const directoryVersion = useSyncExternalStore(directory.subscribe, directory.version, directory.version);
   const [route, setRoute] = useState<{ key: string; generation: number; snapshot: Snapshot | undefined }>({ key: "local", generation: 0, snapshot: undefined });
   const [pendingLocation, setPendingLocation] = useState<string>();
   const [pendingSelection, setPendingSelection] = useState<{ key: string; sessionId?: string; teamId?: string }>();
@@ -359,55 +396,153 @@ function DirectoryWorkspace({ directory, profiles, profilesLoading, locationClie
     }
   }
 
-  const rows = (archived: boolean): NavigationSession[] => directory.summaries().flatMap(summary => {
-    const entry = directory.get(summary.key);
-    const sessions = archived ? summary.archived : summary.recent;
-    return (sessions ?? []).map(({ activity: _activity, ...session }) => {
-      const activity = entry?.unavailable ? undefined : entry?.activity.read(session.sessionId);
-      return {
-        ...session,
-        ...(activity === undefined ? {} : { activity }),
-        ...(entry === undefined || !directory.attention.read({ key: entry.key, generation: entry.generation, scope: "session", id: session.sessionId }) ? {} : { attention: directory.attention.read({ key: entry.key, generation: entry.generation, scope: "session", id: session.sessionId })! }),
-        selected: pendingSelection !== undefined
-          ? pendingSelection.key === summary.key && pendingSelection.sessionId === session.sessionId
-          : entry !== undefined && entry === workspace && entry.snapshot?.view.selection?.kind !== "team" && entry.snapshot?.conversation.sessionId === session.sessionId,
-        navigation: {
-          key: JSON.stringify([summary.key, session.sessionId]),
-          ...(entry === undefined ? {} : { generation: entry.generation }),
-          ...(summary.location.kind === "server" ? { locationLabel: summary.location.name } : {}),
-          unavailable: summary.unavailable,
-          select: () => { void navigate(summary.key, session.sessionId); },
-          setPinned: async (pinned: boolean) => {
-            if (entry === undefined) return false;
-            try { return await directory.setPinned(entry, session.sessionId, pinned); }
-            catch { setError(true); return false; }
-          },
-          dispatch: async (action: Parameters<AssistantClient["dispatchAction"]>[0]) => {
-            try { if (entry === undefined) throw new Error("Location unavailable"); return await directory.dispatch(entry, action); }
-            catch { setError(true); return false; }
-          },
-          ...(entry?.client.readConversation === undefined ? {} : {
-            readConversation: (request: Parameters<NonNullable<AssistantClient["readConversation"]>>[0], options?: Parameters<NonNullable<AssistantClient["readConversation"]>>[1]) =>
-              entry.client.readConversation!(request, options),
-          }),
-        },
-      };
-    });
-  }).sort((left, right) => right.updatedAt - left.updatedAt || left.navigation!.key.localeCompare(right.navigation!.key));
   const label = workspace.location.kind === "local" ? t("thisComputer") : workspace.location.name;
-  const retry = async (key: string): Promise<void> => {
+  const retry = useCallback(async (key: string): Promise<void> => {
     try {
       await directory.reconnect(key);
       if (mounted.current) setFailed(previous => { const next = new Set(previous); next.delete(key); return next; });
     } catch { if (mounted.current) setError(true); }
-  };
-  const unavailable = profiles.filter(profile => failed.has(`server:${profile.profileId}`) || directory.get(`server:${profile.profileId}`)?.unavailable);
-
+  }, [directory]);
   const failedCreationProfile = profiles.find(profile => `server:${profile.profileId}` === failedCreation);
   const cardsBridge = (globalThis as typeof globalThis & { wanexCards?: DesktopCardsRendererBridge }).wanexCards;
-  const popoutValue = workspace.location.kind === "local" && cardsBridge
-    ? { openCardPopout: (target: Parameters<DesktopCardsRendererBridge["openPopout"]>[0]) => cardsBridge.openPopout(target).then(() => undefined) }
-    : undefined;
+  const popoutValue = useMemo(
+    () =>
+      workspace.location.kind === "local" && cardsBridge
+        ? {
+            openCardPopout: (target: Parameters<DesktopCardsRendererBridge["openPopout"]>[0]) =>
+              cardsBridge.openPopout(target).then(() => undefined),
+          }
+        : undefined,
+    [workspace.location.kind, cardsBridge],
+  );
+  const sessionNavigation = useMemo<NonNullable<AppProps["sessionNavigation"]>>(() => {
+    void directoryVersion;
+    const buildRows = (archived: boolean): NavigationSession[] => directory.summaries().flatMap(summary => {
+      const entry = directory.get(summary.key);
+      const sessions = archived ? summary.archived : summary.recent;
+      return (sessions ?? []).map(({ activity: _activity, ...session }) => {
+        const activity = entry?.unavailable ? undefined : entry?.activity.read(session.sessionId);
+        const attention = entry === undefined ? undefined : directory.attention.read({ key: entry.key, generation: entry.generation, scope: "session", id: session.sessionId });
+        return {
+          ...session,
+          ...(activity === undefined ? {} : { activity }),
+          ...(attention ? { attention } : {}),
+          selected: pendingSelection !== undefined
+            ? pendingSelection.key === summary.key && pendingSelection.sessionId === session.sessionId
+            : entry !== undefined && entry === workspace && entry.snapshot?.view.selection?.kind !== "team" && entry.snapshot?.conversation.sessionId === session.sessionId,
+          navigation: {
+            key: JSON.stringify([summary.key, session.sessionId]),
+            ...(entry === undefined ? {} : { generation: entry.generation }),
+            ...(summary.location.kind === "server" ? { locationLabel: summary.location.name } : {}),
+            unavailable: summary.unavailable,
+            select: () => { void attentionNavigate.current(summary.key, session.sessionId); },
+            setPinned: async (pinned: boolean) => {
+              if (entry === undefined) return false;
+              try { return await directory.setPinned(entry, session.sessionId, pinned); }
+              catch { setError(true); return false; }
+            },
+            dispatch: async (action: Parameters<AssistantClient["dispatchAction"]>[0]) => {
+              try { if (entry === undefined) throw new Error("Location unavailable"); return await directory.dispatch(entry, action); }
+              catch { setError(true); return false; }
+            },
+            ...(entry?.client.readConversation === undefined ? {} : {
+              readConversation: (request: Parameters<NonNullable<AssistantClient["readConversation"]>>[0], options?: Parameters<NonNullable<AssistantClient["readConversation"]>>[1]) =>
+                entry.client.readConversation!(request, options),
+            }),
+          },
+        };
+      });
+    }).sort((left, right) => right.updatedAt - left.updatedAt || left.navigation!.key.localeCompare(right.navigation!.key));
+    const unavailable = profiles.filter(profile => failed.has(`server:${profile.profileId}`) || directory.get(`server:${profile.profileId}`)?.unavailable);
+    return {
+      sessions: buildRows(false),
+      archived: buildRows(true),
+      groups: directory.list().flatMap(entry => {
+        const pinnedGroups = new Set(entry.index?.status.ok ? (entry.index.status.value?.state.preferences.pinnedGroups ?? []) : []);
+        return (entry.index?.team.conversations ?? []).map(group => {
+          const attention = directory.attention.read({ key: entry.key, generation: entry.generation, scope: "group", id: group.conversationId });
+          return {
+            ...group,
+            pinned: pinnedGroups.has(group.conversationId),
+            ...(attention ? { attention } : {}),
+            navigation: {
+              key: JSON.stringify([entry.key, group.conversationId]),
+              ...(entry.location.kind === "server" ? { locationLabel: entry.location.name } : {}),
+              selected: pendingSelection !== undefined ? pendingSelection.key === entry.key && pendingSelection.teamId === group.conversationId
+                : entry === workspace && entry.snapshot?.view.selection?.kind === "team" && entry.snapshot.view.selection.conversationId === group.conversationId,
+              select: () => { void attentionNavigate.current(entry.key, undefined, false, group.conversationId); },
+              dispatch: (action) => directory.dispatch(entry, action),
+              setPinned: (pinned) => directory.setGroupPinned(entry, group.conversationId, pinned),
+            },
+          };
+        });
+      }),
+      startNew: () => { void attentionNavigate.current(directory.preferredLocation === "local" || profiles.some(profile => `server:${profile.profileId}` === directory.preferredLocation) ? directory.preferredLocation : "local"); },
+      searchConversations: async (request, options) => {
+        const entries = directory.list().filter(entry => !entry.unavailable && entry.client.searchConversations !== undefined);
+        if (entries.length === 0) return [];
+        const settled = await Promise.allSettled(
+          entries.map(async entry => {
+            const result = await entry.client.searchConversations!(request, options);
+            return result.hits.map(hit => ({
+              ...hit,
+              navigation: {
+                key: JSON.stringify([entry.key, hit.sessionId]),
+                ...(entry.location.kind === "server" ? { locationLabel: entry.location.name } : {}),
+                unavailable: entry.unavailable,
+                select: () => { void attentionNavigate.current(entry.key, hit.sessionId); },
+                dispatch: async (action: Parameters<AssistantClient["dispatchAction"]>[0]) => {
+                  try { return await directory.dispatch(entry, action); }
+                  catch { setError(true); return false; }
+                },
+                ...(entry.client.readConversation === undefined ? {} : {
+                  readConversation: (readReq: Parameters<NonNullable<AssistantClient["readConversation"]>>[0], readOpts?: Parameters<NonNullable<AssistantClient["readConversation"]>>[1]) =>
+                    entry.client.readConversation!(readReq, readOpts),
+                }),
+              },
+            }));
+          }),
+        );
+        if (options?.signal?.aborted) return [];
+        const merged = settled.flatMap(item => item.status === "fulfilled" ? item.value : []);
+        merged.sort((left, right) => {
+          const activeLeft = left.status === "active" ? 0 : 1;
+          const activeRight = right.status === "active" ? 0 : 1;
+          if (activeLeft !== activeRight) return activeLeft - activeRight;
+          const rankLeft = left.matchedIn === "both" ? 0 : left.matchedIn === "title" ? 1 : 2;
+          const rankRight = right.matchedIn === "both" ? 0 : right.matchedIn === "title" ? 1 : 2;
+          if (rankLeft !== rankRight) return rankLeft - rankRight;
+          return right.updatedAt - left.updatedAt || (left.navigation?.key ?? left.sessionId).localeCompare(right.navigation?.key ?? right.sessionId);
+        });
+        return merged.slice(0, request.limit ?? 20);
+      },
+      status: unavailable.length === 0 ? null : <div className="location-status-list">{unavailable.map(profile => <button key={profile.profileId} type="button" className="quiet-button" title={t("reconnectLocation", { name: profile.name })} aria-label={t("reconnectLocation", { name: profile.name })} onClick={() => { void retry(`server:${profile.profileId}`); }}><AlertCircle size={13} aria-hidden="true" />{profile.name} · {t("locationOffline")}</button>)}</div>,
+    };
+  }, [directory, directoryVersion, pendingSelection, workspace, profiles, failed, retry, t]);
+  const conversationLocationNode = useMemo(
+    () => (
+      <span className="conversation-location" data-ui-conversation-location title={t("executionLocation")}>
+        {workspace.location.kind === "local" ? <Laptop size={14} aria-hidden="true" /> : <Server size={14} aria-hidden="true" />}
+        {label}
+        {workspace.unavailable ? ` · ${t("locationOffline")}` : ""}
+      </span>
+    ),
+    [workspace.location.kind, workspace.unavailable, label, t],
+  );
+  const composerContextNode = useMemo(
+    () => (
+      <AssistantLocationControl
+        {...(locationTriggerRef === undefined ? {} : { triggerRef: locationTriggerRef })}
+        location={workspace.location}
+        profiles={profiles}
+        pending={pendingLocation !== undefined}
+        disabled={locationClient === undefined || profilesLoading}
+        onManageServers={onManageServers}
+        onSelect={value => { if (value !== workspace.key) void attentionNavigate.current(value, undefined, true); }}
+      />
+    ),
+    [locationTriggerRef, workspace.location, workspace.key, profiles, pendingLocation, locationClient, profilesLoading, onManageServers],
+  );
   useEffect(() => {
     const quickAskBridge = (globalThis as typeof globalThis & {
       wanexQuickAsk?: DesktopQuickAskRendererBridge;
@@ -475,73 +610,9 @@ function DirectoryWorkspace({ directory, profiles, profilesLoading, locationClie
       {...(onSettingsRequestHandled === undefined ? {} : { onSettingsRequestHandled })}
       {...(openShortcutsRequest === undefined ? {} : { openShortcutsRequest })}
       {...(onShortcutsRequestHandled === undefined ? {} : { onShortcutsRequestHandled })}
-      sessionNavigation={{
-        sessions: rows(false), archived: rows(true),
-        groups: directory.list().flatMap(entry => {
-          const pinnedGroups = new Set(entry.index?.status.ok ? (entry.index.status.value?.state.preferences.pinnedGroups ?? []) : []);
-          return (entry.index?.team.conversations ?? []).map(group => ({ ...group,
-            pinned: pinnedGroups.has(group.conversationId),
-            ...(directory.attention.read({ key: entry.key, generation: entry.generation, scope: "group", id: group.conversationId }) ? { attention: directory.attention.read({ key: entry.key, generation: entry.generation, scope: "group", id: group.conversationId })! } : {}),
-            navigation: {
-              key: JSON.stringify([entry.key, group.conversationId]),
-              ...(entry.location.kind === "server" ? { locationLabel: entry.location.name } : {}),
-              selected: pendingSelection !== undefined ? pendingSelection.key === entry.key && pendingSelection.teamId === group.conversationId
-                : entry === workspace && entry.snapshot?.view.selection?.kind === "team" && entry.snapshot.view.selection.conversationId === group.conversationId,
-              select: () => { void navigate(entry.key, undefined, false, group.conversationId); },
-              dispatch: (action) => directory.dispatch(entry, action),
-              setPinned: (pinned) => directory.setGroupPinned(entry, group.conversationId, pinned),
-            },
-          }));
-        }),
-        startNew: () => { void navigate(directory.preferredLocation === "local" || profiles.some(profile => `server:${profile.profileId}` === directory.preferredLocation) ? directory.preferredLocation : "local"); },
-        searchConversations: async (request, options) => {
-          const entries = directory.list().filter(entry => !entry.unavailable && entry.client.searchConversations !== undefined);
-          if (entries.length === 0) return [];
-          const settled = await Promise.allSettled(
-            entries.map(async entry => {
-              const result = await entry.client.searchConversations!(request, options);
-              return result.hits.map(hit => ({
-                ...hit,
-                navigation: {
-                  key: JSON.stringify([entry.key, hit.sessionId]),
-                  ...(entry.location.kind === "server" ? { locationLabel: entry.location.name } : {}),
-                  unavailable: entry.unavailable,
-                  select: () => { void navigate(entry.key, hit.sessionId); },
-                  dispatch: async (action: Parameters<AssistantClient["dispatchAction"]>[0]) => {
-                    try { return await directory.dispatch(entry, action); }
-                    catch { setError(true); return false; }
-                  },
-                  ...(entry.client.readConversation === undefined ? {} : {
-                    readConversation: (readReq: Parameters<NonNullable<AssistantClient["readConversation"]>>[0], readOpts?: Parameters<NonNullable<AssistantClient["readConversation"]>>[1]) =>
-                      entry.client.readConversation!(readReq, readOpts),
-                  }),
-                },
-              }));
-            }),
-          );
-          if (options?.signal?.aborted) return [];
-          const merged = settled.flatMap(item => item.status === "fulfilled" ? item.value : []);
-          merged.sort((left, right) => {
-            const activeLeft = left.status === "active" ? 0 : 1;
-            const activeRight = right.status === "active" ? 0 : 1;
-            if (activeLeft !== activeRight) return activeLeft - activeRight;
-            const rankLeft = left.matchedIn === "both" ? 0 : left.matchedIn === "title" ? 1 : 2;
-            const rankRight = right.matchedIn === "both" ? 0 : right.matchedIn === "title" ? 1 : 2;
-            if (rankLeft !== rankRight) return rankLeft - rankRight;
-            return right.updatedAt - left.updatedAt || (left.navigation?.key ?? left.sessionId).localeCompare(right.navigation?.key ?? right.sessionId);
-          });
-          return merged.slice(0, request.limit ?? 20);
-        },
-        status: unavailable.length === 0 ? null : <div className="location-status-list">{unavailable.map(profile => <button key={profile.profileId} type="button" className="quiet-button" title={t("reconnectLocation", { name: profile.name })} aria-label={t("reconnectLocation", { name: profile.name })} onClick={() => { void retry(`server:${profile.profileId}`); }}><AlertCircle size={13} aria-hidden="true" />{profile.name} · {t("locationOffline")}</button>)}</div>,
-      }}
-      conversationLocation={<span className="conversation-location" data-ui-conversation-location title={t("executionLocation")}>{workspace.location.kind === "local" ? <Laptop size={14} aria-hidden="true" /> : <Server size={14} aria-hidden="true" />}{label}{workspace.unavailable ? ` · ${t("locationOffline")}` : ""}</span>}
-      composerContext={<AssistantLocationControl
-        {...(locationTriggerRef === undefined ? {} : { triggerRef: locationTriggerRef })}
-        location={workspace.location} profiles={profiles} pending={pendingLocation !== undefined}
-        disabled={locationClient === undefined || profilesLoading}
-        onManageServers={onManageServers}
-        onSelect={value => { if (value !== workspace.key) void navigate(value, undefined, true); }}
-      />}
+      sessionNavigation={sessionNavigation}
+      conversationLocation={conversationLocationNode}
+      composerContext={composerContextNode}
     />
   </section></PopoutCardContext.Provider></ScreenCaptureContext.Provider>;
 }

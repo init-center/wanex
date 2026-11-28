@@ -1,9 +1,18 @@
 import { installWorkbenchIpc } from "./workbench/ipc.js";
 import { isOwnedMainFrameWebContents } from "./ipc-guard.js";
 import { formatWanexDesktopError } from "./errors.js";
-import { runPackagedAcceptance } from "./acceptance/packaged.js";
-import { resolveDesktopAcceptancePolicy } from "./acceptance/environment.js";
-import { DesktopAcceptanceRuntime } from "./acceptance/runtime.js";
+import {
+  DesktopAcceptanceRuntime,
+  WANEX_DESKTOP_PLUGIN_PROOF_EXPECTED,
+  createDesktopExtensionProofComposition,
+  createDesktopExtensionProofSelectionQueue,
+  createWanexDesktopProofFailureReceipt,
+  desktopProofClientLanguages,
+  prepareDesktopProofLanguage,
+  readDesktopProofEnvironment,
+  resolveDesktopAcceptancePolicy,
+  runPackagedAcceptance,
+} from "./acceptance/main-bridge.js";
 import { installAttentionNotifications } from "./notifications/ipc.js";
 import { createDesktopNavigationStore } from "./assistant/navigation-store.js";
 import { performance } from "node:perf_hooks";
@@ -49,9 +58,6 @@ import {
   shouldShutdownAfterWindowAllClosed,
 } from "./lifecycle.js";
 import {
-  createWanexDesktopProofFailureReceipt,
-} from "./acceptance/embedded/proof-failure.js";
-import {
   createWanexDesktopNavigationPolicy,
   allowsDesktopPermission,
   resolveWanexDesktopWindowChrome,
@@ -74,13 +80,8 @@ import {
 import { DESKTOP_ASSISTANT_IPC, type DesktopSummonMode } from "./assistant/bridge.js";
 import {
   createDesktopExtensionComposition,
-  createDesktopExtensionProofComposition,
-  createDesktopExtensionProofSelectionQueue,
   selectLocalExtensionDirectory,
 } from "./extensions.js";
-import {
-  WANEX_DESKTOP_PLUGIN_PROOF_EXPECTED,
-} from "./acceptance/embedded/proof-contract.js";
 import { desktopRendererAssets } from "./renderer-assets.js";
 import { createDesktopServerProfileCatalog } from "./server/profile-catalog.js";
 import {
@@ -107,7 +108,6 @@ import {
 } from "./instance-lock.js";
 import { createDesktopNativeLocalization } from "./localization/native.js";
 import { installDesktopLocalizationIpc } from "./localization/ipc.js";
-import { desktopProofClientLanguages, prepareDesktopProofLanguage } from "./acceptance/localization.js";
 import {
   createDesktopWorkspaceTaskProfilePolicy,
   formatWorkspaceTaskProfileTrustDetail,
@@ -140,23 +140,19 @@ import {
 } from "./quick-ask/manager.js";
 
 const processStartedAt = performance.now();
-const proofReceiptPath = process.env.WANEX_DESKTOP_PROOF_RECEIPT;
-const proofNormalScreenshotPath =
-  process.env.WANEX_DESKTOP_PROOF_NORMAL_SCREENSHOT;
-const proofNarrowScreenshotPath =
-  process.env.WANEX_DESKTOP_PROOF_NARROW_SCREENSHOT;
-const proofUserDataPath = process.env.WANEX_DESKTOP_PROOF_USER_DATA;
-const proofProfileId = process.env.WANEX_DESKTOP_PROOF_PROFILE_ID;
-const proofProviderBaseUrl = process.env.WANEX_DESKTOP_PROOF_PROVIDER_BASE_URL;
-const proofProviderCredential =
-  process.env.WANEX_DESKTOP_PROOF_PROVIDER_CREDENTIAL;
-const proofRemoteServerUrl = process.env.WANEX_DESKTOP_PROOF_REMOTE_SERVER_URL;
-const proofRemoteProfileId = process.env.WANEX_DESKTOP_PROOF_REMOTE_PROFILE_ID;
-const proofRemoteProfileName =
-  process.env.WANEX_DESKTOP_PROOF_REMOTE_PROFILE_NAME;
-const proofStep = process.env.WANEX_DESKTOP_PROOF_STEP;
-const proofExtensionSelections =
-  process.env.WANEX_DESKTOP_PROOF_EXTENSION_SELECTIONS;
+const proofEnv = readDesktopProofEnvironment(process.env);
+const proofReceiptPath = proofEnv.receiptPath;
+const proofNormalScreenshotPath = proofEnv.normalScreenshotPath;
+const proofNarrowScreenshotPath = proofEnv.narrowScreenshotPath;
+const proofUserDataPath = proofEnv.userDataPath;
+const proofProfileId = proofEnv.profileId;
+const proofProviderBaseUrl = proofEnv.providerBaseUrl;
+const proofProviderCredential = proofEnv.providerCredential;
+const proofRemoteServerUrl = proofEnv.remoteServerUrl;
+const proofRemoteProfileId = proofEnv.remoteProfileId;
+const proofRemoteProfileName = proofEnv.remoteProfileName;
+const proofStep = proofEnv.step;
+const proofExtensionSelections = proofEnv.extensionSelections;
 const LOCAL_WORKSPACE_HOST_ID = "local-assistant";
 const acceptancePolicy = resolveDesktopAcceptancePolicy(process.env);
 const acceptance = acceptancePolicy === undefined ? undefined : new DesktopAcceptanceRuntime(acceptancePolicy, app);
@@ -624,9 +620,10 @@ async function start(): Promise<void> {
       }
     },
     async createWindow(windowId, target) {
-      if (rendererUrl === undefined || windowNavigation === undefined) {
+      if (rendererUrl === undefined) {
         throw new Error("Desktop renderer is not ready for detached cards");
       }
+      const ownedOrigin = new URL(rendererUrl).origin;
       const popoutDark =
         target.theme === "dark"
           ? true
@@ -652,10 +649,18 @@ async function start(): Promise<void> {
           preload: join(__dirname, "preload.cjs"),
         },
       });
-      const nav = windowNavigation;
       popout.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
       popout.webContents.on("will-navigate", (event, url) => {
-        if (!nav.allows(url)) event.preventDefault();
+        const allowed =
+          windowNavigation?.allows(url) ??
+          (() => {
+            try {
+              return new URL(url).origin === ownedOrigin;
+            } catch {
+              return false;
+            }
+          })();
+        if (!allowed) event.preventDefault();
       });
       popout.webContents.on("will-attach-webview", (event) => event.preventDefault());
       const popoutUrl = new URL(rendererUrl);

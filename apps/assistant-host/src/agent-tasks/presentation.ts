@@ -258,100 +258,132 @@ export function createConversationTasks(
   storage: CoreStore,
   graphs: DelegationStore,
 ): ConversationTaskPort {
+  async function projectTurnTasks(
+    sessionId: string,
+    turnId: string,
+    executions: readonly ToolExecutionRecord[],
+  ): Promise<readonly ConversationTask[]> {
+    const rows: ConversationTask[] = [];
+    for (const execution of executions) {
+      const id = graphId(execution);
+      const graph = await graphs.getDelegationGraph({ graphId: id });
+      const metadata = graph?.metadata;
+      if (
+        !record(metadata) ||
+        metadata.kind !== "agent_tasks" ||
+        metadata.parentSessionId !== sessionId ||
+        metadata.parentTurnId !== turnId ||
+        metadata.toolExecutionId !== execution.id
+      )
+        continue;
+      const nodes = [...(await graphs.listDelegationGraphNodes({ graphId: id }))].sort((a, b) => {
+        const ordinal = (value: typeof a) =>
+          record(value.metadata) && typeof value.metadata.ordinal === "number"
+            ? value.metadata.ordinal
+            : 0;
+        return ordinal(a) - ordinal(b);
+      });
+      for (const node of nodes) {
+        const plan = node.payload;
+        if (
+          !record(plan) ||
+          plan.id !== node.id ||
+          typeof plan.name !== "string" ||
+          typeof plan.turn_id !== "string" ||
+          typeof plan.session_id !== "string"
+        )
+          throw new Error("Invalid child task presentation plan");
+        const turn = await storage.getSessionTurn(plan.turn_id);
+        if (!turn || turn.sessionId !== plan.session_id || turn.jobId !== node.schedulerJobId)
+          throw new Error("Invalid child task presentation identity");
+        const settled = record(node.metadata) ? node.metadata.result : undefined;
+        const state = mapTaskState(turn.state, settled);
+        const text = record(settled) && typeof settled.text === "string" ? settled.text : "";
+        const queryOutcome = extractQueryOutcome(settled);
+        const access = extractAccess(plan);
+        const canCancel = state === "queued" || state === "running" || state === "waiting";
+        const [childExecutions, invocations] = await Promise.all([
+          storage.listToolExecutions({
+            sessionId: plan.session_id,
+            turnId: plan.turn_id,
+            limit: 32,
+          }),
+          storage.listProviderInvocations({ turnId: plan.turn_id }),
+        ]);
+        const tools = projectTaskTools(childExecutions);
+        const stats = aggregateTaskStats(invocations);
+        let preview: string | undefined;
+        if (!text && (state === "running" || state === "waiting" || state === "stopping")) {
+          const recentMessages = await storage.listSessionMessages({
+            sessionId: plan.session_id,
+            limit: 12,
+          });
+          for (let i = recentMessages.length - 1; i >= 0; i -= 1) {
+            const message = recentMessages[i]!;
+            if (message.role !== "assistant") continue;
+            const rawText = message.content
+              .filter((part) => part.type === "text")
+              .map((part) => part.text)
+              .join("\n")
+              .trim();
+            if (rawText.length > 0) {
+              preview = clip(rawText, MAX_PREVIEW_CHARS).text;
+              break;
+            }
+          }
+        }
+        rows.push({
+          id: taskPublicId(node.id),
+          name: plan.name,
+          state,
+          ...(access === undefined ? {} : { access }),
+          ...(queryOutcome === undefined ? {} : { queryOutcome }),
+          text,
+          truncated: record(settled) && settled.truncated === true,
+          ...(preview === undefined ? {} : { preview }),
+          createdAt: turn.createdAt,
+          ...(turn.finishedAt === undefined ? {} : { finishedAt: turn.finishedAt }),
+          ...(stats.stepCount === undefined ? {} : { stepCount: stats.stepCount }),
+          ...(stats.usage === undefined ? {} : { usage: stats.usage }),
+          ...(canCancel ? { canCancel: true } : {}),
+          ...(tools.length > 0 ? { tools } : {}),
+        });
+      }
+    }
+    if (rows.length > 6) throw new Error("Child task presentation exceeds its Turn limit");
+    return rows;
+  }
+
   return {
     async read(reference) {
       const executions = (await storage.listToolExecutions({ ...reference, limit: 1000 })).filter(
         (execution) => execution.toolName === "agent_delegate",
       );
-      const rows: ConversationTask[] = [];
+      return await projectTurnTasks(reference.sessionId, reference.turnId, executions);
+    },
+    async readMany(request) {
+      const results = new Map<string, readonly ConversationTask[]>();
+      if (request.turnIds.length === 0) return results;
+      const turnIdSet = new Set(request.turnIds);
+      const executions = (
+        await storage.listToolExecutions({ sessionId: request.sessionId, limit: 1000 })
+      ).filter(
+        (execution) => execution.toolName === "agent_delegate" && turnIdSet.has(execution.turnId),
+      );
+      if (executions.length === 0) return results;
+      const byTurn = new Map<string, ToolExecutionRecord[]>();
       for (const execution of executions) {
-        const id = graphId(execution);
-        const graph = await graphs.getDelegationGraph({ graphId: id });
-        const metadata = graph?.metadata;
-        if (
-          !record(metadata) ||
-          metadata.kind !== "agent_tasks" ||
-          metadata.parentSessionId !== reference.sessionId ||
-          metadata.parentTurnId !== reference.turnId ||
-          metadata.toolExecutionId !== execution.id
-        )
-          continue;
-        const nodes = [...(await graphs.listDelegationGraphNodes({ graphId: id }))].sort((a, b) => {
-          const ordinal = (value: typeof a) =>
-            record(value.metadata) && typeof value.metadata.ordinal === "number"
-              ? value.metadata.ordinal
-              : 0;
-          return ordinal(a) - ordinal(b);
-        });
-        for (const node of nodes) {
-          const plan = node.payload;
-          if (
-            !record(plan) ||
-            plan.id !== node.id ||
-            typeof plan.name !== "string" ||
-            typeof plan.turn_id !== "string" ||
-            typeof plan.session_id !== "string"
-          )
-            throw new Error("Invalid child task presentation plan");
-          const turn = await storage.getSessionTurn(plan.turn_id);
-          if (!turn || turn.sessionId !== plan.session_id || turn.jobId !== node.schedulerJobId)
-            throw new Error("Invalid child task presentation identity");
-          const settled = record(node.metadata) ? node.metadata.result : undefined;
-          const state = mapTaskState(turn.state, settled);
-          const text = record(settled) && typeof settled.text === "string" ? settled.text : "";
-          const queryOutcome = extractQueryOutcome(settled);
-          const access = extractAccess(plan);
-          const canCancel = state === "queued" || state === "running" || state === "waiting";
-          const [childExecutions, invocations] = await Promise.all([
-            storage.listToolExecutions({
-              sessionId: plan.session_id,
-              turnId: plan.turn_id,
-              limit: 32,
-            }),
-            storage.listProviderInvocations({ turnId: plan.turn_id }),
-          ]);
-          const tools = projectTaskTools(childExecutions);
-          const stats = aggregateTaskStats(invocations);
-          let preview: string | undefined;
-          if (!text && (state === "running" || state === "waiting" || state === "stopping")) {
-            const recentMessages = await storage.listSessionMessages({
-              sessionId: plan.session_id,
-              limit: 12,
-            });
-            for (let i = recentMessages.length - 1; i >= 0; i -= 1) {
-              const message = recentMessages[i]!;
-              if (message.role !== "assistant") continue;
-              const rawText = message.content
-                .filter((part) => part.type === "text")
-                .map((part) => part.text)
-                .join("\n")
-                .trim();
-              if (rawText.length > 0) {
-                preview = clip(rawText, MAX_PREVIEW_CHARS).text;
-                break;
-              }
-            }
-          }
-          rows.push({
-            id: taskPublicId(node.id),
-            name: plan.name,
-            state,
-            ...(access === undefined ? {} : { access }),
-            ...(queryOutcome === undefined ? {} : { queryOutcome }),
-            text,
-            truncated: record(settled) && settled.truncated === true,
-            ...(preview === undefined ? {} : { preview }),
-            createdAt: turn.createdAt,
-            ...(turn.finishedAt === undefined ? {} : { finishedAt: turn.finishedAt }),
-            ...(stats.stepCount === undefined ? {} : { stepCount: stats.stepCount }),
-            ...(stats.usage === undefined ? {} : { usage: stats.usage }),
-            ...(canCancel ? { canCancel: true } : {}),
-            ...(tools.length > 0 ? { tools } : {}),
-          });
-        }
+        const list = byTurn.get(execution.turnId);
+        if (list) list.push(execution);
+        else byTurn.set(execution.turnId, [execution]);
       }
-      if (rows.length > 6) throw new Error("Child task presentation exceeds its Turn limit");
-      return rows;
+      await Promise.all(
+        [...byTurn.entries()].map(async ([turnId, turnExecutions]) => {
+          const rows = await projectTurnTasks(request.sessionId, turnId, turnExecutions);
+          if (rows.length > 0) results.set(turnId, rows);
+        }),
+      );
+      return results;
     },
     async parent(reference) {
       const session = await storage.getSession(reference.sessionId);

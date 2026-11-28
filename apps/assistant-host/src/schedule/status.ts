@@ -40,6 +40,10 @@ export function createLocalScheduleStatusReader(options: {
   return {
     readStatus: async (scheduleId: string): Promise<ScheduleStatus | null> =>
       await readStatus(options.storage, scheduleId, options.now),
+    readStatusForDefinition: async (
+      definition: ScheduleDefinition,
+    ): Promise<ScheduleStatus> =>
+      await readStatusForDefinition(options.storage, definition, options.now),
     findNextUnsettledOccurrence: async (
       definition: ScheduleDefinition,
       after: number,
@@ -57,6 +61,10 @@ export async function findNextUnsettledOccurrence(
   storage: CoreStore,
   definition: ScheduleDefinition,
   after: number,
+  knownOccurrences?: {
+    readonly byKey: ReadonlyMap<string, LocalScheduleOccurrence>
+    readonly complete: boolean
+  },
 ): Promise<number | undefined> {
   if (!definition.enabled) return undefined
   let cursor = after
@@ -68,6 +76,7 @@ export async function findNextUnsettledOccurrence(
       definition.scheduleId,
       definition.revision,
       candidate,
+      knownOccurrences,
     )
     if (!settled) return candidate
     cursor = candidate
@@ -86,20 +95,53 @@ async function readStatus(
   )
   if (definitionEntry === null) return null
   const definition = decodeLocalScheduleDefinitionEntry(definitionEntry).definition
-  const latestOutcome = await latestSettledOutcome(storage, scheduleId)
-  const pendingEntry = await storage.getConfigEntry(localSchedulePendingKey(scheduleId))
+  return await readStatusForDefinition(storage, definition, now)
+}
+
+async function readStatusForDefinition(
+  storage: CoreStore,
+  definition: ScheduleDefinition,
+  now: () => number,
+): Promise<ScheduleStatus> {
+  const scheduleId = definition.scheduleId
+  const prefix = localScheduleOccurrencePrefix(scheduleId)
+  const [occurrenceEntries, pendingEntry] = await Promise.all([
+    storage.listConfigEntries({
+      prefix,
+      limit: MAX_HISTORY_SCAN,
+    }),
+    storage.getConfigEntry(localSchedulePendingKey(scheduleId)),
+  ])
+  const occurrencesByKey = new Map<string, LocalScheduleOccurrence>()
+  const occurrences: LocalScheduleOccurrence[] = []
+  for (const entry of occurrenceEntries) {
+    const decoded = decodeLocalScheduleOccurrenceEntry(entry)
+    occurrencesByKey.set(entry.key, decoded)
+    occurrences.push(decoded)
+  }
+  const knownOccurrences = {
+    byKey: occurrencesByKey,
+    complete: occurrenceEntries.length < MAX_HISTORY_SCAN,
+  }
+  const latestOutcome = await latestSettledOutcomeFromOccurrences(storage, occurrences)
   if (pendingEntry !== null) {
     const pending = decodeLocalSchedulePendingEntry(pendingEntry)
     if (pending.record.scheduleId !== scheduleId) {
       throw new Error("Schedule pending record has a conflicting schedule id")
     }
-    const occurrenceEntry = await storage.getConfigEntry(
-      pending.record.occurrenceKey,
-    )
-    if (occurrenceEntry === null) {
-      throw new Error("Schedule pending record points to a missing occurrence")
+    const cachedOccurrence = occurrencesByKey.get(pending.record.occurrenceKey)
+    let occurrence: LocalScheduleOccurrence
+    if (cachedOccurrence !== undefined) {
+      occurrence = cachedOccurrence
+    } else {
+      const occurrenceEntry = await storage.getConfigEntry(
+        pending.record.occurrenceKey,
+      )
+      if (occurrenceEntry === null) {
+        throw new Error("Schedule pending record points to a missing occurrence")
+      }
+      occurrence = decodeLocalScheduleOccurrenceEntry(occurrenceEntry)
     }
-    const occurrence = decodeLocalScheduleOccurrenceEntry(occurrenceEntry)
     if (
       occurrence.record.scheduleId !== scheduleId ||
       occurrence.record.delivery.state !== "pending"
@@ -143,9 +185,10 @@ async function readStatus(
     }
   }
 
+  const currentNow = safeNow(now)
   const plan = planLocalScheduleRecurrence({
     definition,
-    now: safeNow(now),
+    now: currentNow,
   })
   const dueAlreadySettled =
     plan.due !== undefined &&
@@ -154,6 +197,7 @@ async function readStatus(
       scheduleId,
       definition.revision,
       plan.due.occurrenceAt,
+      knownOccurrences,
     ))
   if (plan.due !== undefined && !dueAlreadySettled) {
     return {
@@ -167,7 +211,12 @@ async function readStatus(
   const nextUnsettledAt =
     plan.nextAt === undefined
       ? undefined
-      : await findNextUnsettledOccurrence(storage, definition, safeNow(now))
+      : await findNextUnsettledOccurrence(
+          storage,
+          definition,
+          currentNow,
+          knownOccurrences,
+        )
   if (nextUnsettledAt !== undefined) {
     return {
       kind: "assistant.schedule-status",
@@ -269,30 +318,30 @@ async function isScheduledOccurrenceSettled(
   scheduleId: string,
   definitionRevision: number,
   occurrenceAt: number,
+  knownOccurrences?: {
+    readonly byKey: ReadonlyMap<string, LocalScheduleOccurrence>
+    readonly complete: boolean
+  },
 ): Promise<boolean> {
-  const entry = await storage.getConfigEntry(
-    localScheduleOccurrenceKey({
-      scheduleId,
-      definitionRevision,
-      occurrenceAt,
-    }),
-  )
+  const key = localScheduleOccurrenceKey({
+    scheduleId,
+    definitionRevision,
+    occurrenceAt,
+  })
+  if (knownOccurrences !== undefined) {
+    const cached = knownOccurrences.byKey.get(key)
+    if (cached !== undefined) return cached.record.delivery.state !== "pending"
+    if (knownOccurrences.complete) return false
+  }
+  const entry = await storage.getConfigEntry(key)
   if (entry === null) return false
   return decodeLocalScheduleOccurrenceEntry(entry).record.delivery.state !== "pending"
 }
 
-async function latestSettledOutcome(
+async function latestSettledOutcomeFromOccurrences(
   storage: CoreStore,
-  scheduleId: string,
+  occurrences: readonly LocalScheduleOccurrence[],
 ): Promise<ScheduleStatus["lastOutcome"]> {
-  const prefix = localScheduleOccurrencePrefix(scheduleId)
-  const entries = await storage.listConfigEntries({
-    prefix,
-    limit: MAX_HISTORY_SCAN,
-  })
-  const occurrences: LocalScheduleOccurrence[] = entries.map(
-    decodeLocalScheduleOccurrenceEntry,
-  )
   const latest = occurrences
     .filter((occurrence) => occurrence.record.delivery.state !== "pending")
     .sort(

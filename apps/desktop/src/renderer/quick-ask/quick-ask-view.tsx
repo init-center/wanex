@@ -12,9 +12,14 @@ import {
 import {
   AppLanguageProvider,
   ConversationRichText,
+  appendAssistantPart,
+  assistantStreamText,
+  checkpointAssistantStream,
   formatVoiceDuration,
+  reconnectAssistantStream,
   useVoiceInput,
   type AppLocale,
+  type AssistantStream,
   type Client as AssistantClient,
   type ClientEvent,
 } from "@wanex/assistant-ui/client";
@@ -254,6 +259,7 @@ export function QuickAskView({
   sessionIdRef.current = sessionId;
   const activeOperationIdRef = useRef(activeOperationId);
   activeOperationIdRef.current = activeOperationId;
+  const transientStreamRef = useRef<{ readonly operationId: string; readonly stream: AssistantStream } | undefined>(undefined);
   const attachmentsRef = useRef(attachments);
   attachmentsRef.current = attachments;
 
@@ -330,6 +336,7 @@ export function QuickAskView({
         ) {
           setRunState("running");
         } else if (state === "succeeded") {
+          transientStreamRef.current = undefined;
           setRunState("completed");
           setActiveOperationId(undefined);
         } else if (
@@ -338,9 +345,11 @@ export function QuickAskView({
           state === "recovery_required" ||
           state === "interrupted"
         ) {
+          transientStreamRef.current = undefined;
           setRunState("failed");
           setActiveOperationId(undefined);
         } else if (state === "cancelled") {
+          transientStreamRef.current = undefined;
           setRunState("cancelled");
           setActiveOperationId(undefined);
         }
@@ -360,17 +369,52 @@ export function QuickAskView({
         return;
       }
       if (event.kind === "assistant-part-delta") {
-        if (
-          event.sessionId === sessionIdRef.current &&
-          event.partType === "text" &&
-          event.text.length > 0
-        ) {
+        if (event.sessionId === sessionIdRef.current) {
+          const current = transientStreamRef.current;
+          const nextStream = appendAssistantPart(
+            current?.operationId === event.operationId ? current.stream : undefined,
+            event,
+          );
+          transientStreamRef.current = { operationId: event.operationId, stream: nextStream };
           setRunState("running");
-          setReplyText((prev) => prev + event.text);
+          const text = assistantStreamText(nextStream);
+          if (text !== undefined && text.length > 0) {
+            setReplyText(text);
+          }
         }
         return;
       }
       if (event.kind === "snapshot-invalidated") {
+        if (
+          event.sessionId === sessionIdRef.current &&
+          event.operationId !== undefined
+        ) {
+          const current = transientStreamRef.current;
+          if (event.reconnect !== undefined) {
+            const nextStream = reconnectAssistantStream(
+              current?.operationId === event.operationId ? current.stream : undefined,
+              event.reconnect,
+              event.completedInvocationId,
+              event.reconnect.sequence,
+              event.reconnect.at,
+            );
+            transientStreamRef.current = { operationId: event.operationId, stream: nextStream };
+          } else if (current?.operationId === event.operationId) {
+            if (event.completedInvocationId === undefined) {
+              transientStreamRef.current = undefined;
+            } else {
+              const checkpointed = checkpointAssistantStream(
+                current.stream,
+                event.completedInvocationId,
+                current.stream.lastSequence,
+                current.stream.updatedAt,
+              );
+              if (checkpointed !== undefined) {
+                transientStreamRef.current = { operationId: event.operationId, stream: checkpointed };
+              }
+            }
+          }
+        }
         if (
           event.sessionId === sessionIdRef.current ||
           (activeOperationIdRef.current !== undefined &&
@@ -550,6 +594,7 @@ export function QuickAskView({
 
     setAlertBanner(undefined);
     setRunState("submitting");
+    transientStreamRef.current = undefined;
     setReplyText("");
 
     try {
@@ -628,6 +673,7 @@ export function QuickAskView({
     setPrompt("");
     if (inputRef.current) inputRef.current.style.height = "auto";
     setAttachments([]);
+    transientStreamRef.current = undefined;
     setReplyText("");
     setRunState("idle");
     setActiveOperationId(undefined);

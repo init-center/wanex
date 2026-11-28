@@ -22,7 +22,7 @@ import {
   ListChecks,
   UserRound,
 } from "../icons/index.js";
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { VirtualTimeline, type TimelineNavigation } from "./virtual-timeline.js";
 import type { WorkspaceChangeReadModel, WorkspaceChangeSummary } from "@wanex/assistant";
 import type { ConversationHistoryRow, Action, Snapshot } from "../../application/model.js";
@@ -54,13 +54,14 @@ import { ContextCompaction } from "./context-compaction.js";
 import { ConversationScrollArea } from "../primitives/scroll-area.js";
 import { groupResponses, isContextRow, isProcessPart } from "./response-groups.js";
 import { assistantStreamText } from "../../application/conversation/stream.js";
+import { useTransientAssistant, useTransientAttemptId } from "../shell/transient-stream-store.js";
 import { useConversationScrollOwnership } from "./scroll.js";
 import { ConversationMap } from "./conversation-map.js";
 import { SelectionQuotePopover } from "./quote-selection.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import { ToolActivity, type ConversationToolPart } from "./tool-activity.js";
 
-export function ConversationTimeline({
+export const ConversationTimeline = memo(function ConversationTimeline({
   snapshot,
   dispatch,
   client,
@@ -294,7 +295,6 @@ export function ConversationTimeline({
     conversation.sessionId,
     snapshot.workspaceFolders,
   );
-  const transientText = assistantStreamText(conversation.transientAssistant);
   const currentRowIds = new Set(
     conversation.operation?.transcript.rows.map((row) => row.key) ?? [],
   );
@@ -321,13 +321,11 @@ export function ConversationTimeline({
     cancelHistoryPrepend,
     pauseFollowing,
     isFollowing,
+    syncScrollPosition,
   } = useConversationScrollOwnership({
     sessionKey: conversation.sessionId === undefined ? "new-conversation" : `session:${conversation.sessionId}`,
     canonicalRevision,
     persistPosition: conversation.sessionId !== undefined,
-    ...(conversation.transientAssistant === undefined
-      ? {}
-      : { transientRevision: `${conversation.transientAssistant.lastSequence}` }),
   });
   const virtualNavigation = useRef<TimelineNavigation>(null);
   useEffect(() => {
@@ -497,11 +495,15 @@ export function ConversationTimeline({
     units
       .slice(units.indexOf(currentGroup) + 1)
       .some((unit) => unit.kind !== "row" || !isContextRow(unit.row));
+  const untrackedTransientAttemptId = useTransientAttemptId(
+    conversation,
+    conversation.operationId === undefined,
+  );
   const tailIdentity =
     conversation.operationId ??
-    (conversation.transientAssistant === undefined
+    (untrackedTransientAttemptId === undefined
       ? undefined
-      : `stream:${conversation.transientAssistant.attemptId}`);
+      : `stream:${untrackedTransientAttemptId}`);
   const tailUnit = units.at(-1);
   const tailAnchor = tailUnit?.kind === "row" ? tailUnit.row.id : undefined;
   if (needsTail && tailIdentity !== undefined)
@@ -549,12 +551,6 @@ export function ConversationTimeline({
       ? unit === units.at(-1) && unit.rows.length === 0
       : unit === currentGroup;
     const parts = unit.rows.flatMap((row) => row.parts);
-    const streamParts = current
-      ? (conversation.transientAssistant?.parts.map((part, index) => ({
-          ...part,
-          key: `stream:${index}`,
-        })) ?? [])
-      : [];
     const deliverables = [...new Map(parts.filter((part): part is Extract<typeof part, { type: "resource" }> => part.type === "resource" && part.sourceToolName === "workspace_present_files").map(part => [part.resourceId + part.sha256, part])).values()];
     const visibleRows = unit.rows.map((row) => ({
       ...row,
@@ -632,7 +628,7 @@ export function ConversationTimeline({
           {surrounds.after.length || row.capabilityRequests.length ? <TimelineRow row={{ ...row, id: `${row.id}:after-plan`, parts: surrounds.after }} timestamp={row.createdAt} hideProcess grouped {...props}/> : null}
         </Fragment>;
       }
-      return <TimelineRow key={row.id} row={row} timestamp={row.createdAt} hideProcess grouped partial={incomplete && transientText === undefined && row.id === lastTextRow?.id} {...props} />;
+      return <TimelineRow key={row.id} row={row} timestamp={row.createdAt} hideProcess grouped partial={incomplete && conversation.transientAssistant === undefined && row.id === lastTextRow?.id} {...props} />;
     });
     const detachedPlan = current && operationPlan?.content && !operationPlan.ready && !sourcePresent
       ? <ConversationPlan plan={operationPlan}/> : null;
@@ -662,7 +658,7 @@ export function ConversationTimeline({
           conversation={conversation}
           childTasks={childTasks}
           dispatch={dispatch}
-          parts={[...parts, ...streamParts]}
+          parts={parts}
           showFeedback={current}
           terminalAfterAnswer
           preserveReading={current && showJumpToLatest}
@@ -674,10 +670,12 @@ export function ConversationTimeline({
           <div className={conversationStyles["plan-card-heading"]}><ListChecks size={16} aria-hidden="true"/>{t("planProposal")}</div>
           {answerRows}{implementPlan}
         </div> : <>{answerRows}{!hasPlanCard ? implementPlan : null}</>}
-        {current && transientText !== undefined ? (
-          <div className={conversationStyles["message-body"]} data-ui-transient-assistant>
-            <ConversationRichText source={transientText} streaming={conversation.state === "running" && conversation.transientAssistant?.phase === "text"} partial={incomplete} />
-          </div>
+        {current ? (
+          <StreamingAssistantBody
+            conversation={conversation}
+            incomplete={incomplete}
+            onStreamLayout={syncScrollPosition}
+          />
         ) : null}
         {deliverables.length > 0 ? <ResultBundle count={deliverables.length}>
         {deliverables.map(resource => <ResourceCard key={resource.key} client={client} resource={resource} {...(sessionId === undefined ? {} : { sessionId })} />)}
@@ -930,6 +928,32 @@ export function ConversationTimeline({
       </ConversationScrollArea>
       </GeneratedImageReveal>
     </OperationDetailContext.Provider>
+  );
+});
+
+function StreamingAssistantBody({
+  conversation,
+  incomplete,
+  onStreamLayout,
+}: {
+  readonly conversation: Snapshot["conversation"];
+  readonly incomplete: boolean;
+  readonly onStreamLayout: () => void;
+}): ReactNode {
+  const stream = useTransientAssistant(conversation);
+  const transientText = assistantStreamText(stream);
+  useLayoutEffect(() => {
+    if (stream !== undefined) onStreamLayout();
+  }, [stream?.lastSequence, onStreamLayout]);
+  if (transientText === undefined) return null;
+  return (
+    <div className={conversationStyles["message-body"]} data-ui-transient-assistant>
+      <ConversationRichText
+        source={transientText}
+        streaming={conversation.state === "running" && stream?.phase === "text"}
+        partial={incomplete}
+      />
+    </div>
   );
 }
 

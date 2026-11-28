@@ -18,6 +18,7 @@ export interface SchedulePort {
   }): Promise<ScheduleDefinitionPage>;
   readDefinition(scheduleId: string): Promise<ScheduleDefinition | null>;
   readStatus(scheduleId: string): Promise<ScheduleStatus | null>;
+  readStatusForDefinition?(definition: ScheduleDefinition): Promise<ScheduleStatus>;
   listRuns?(request: {
     readonly scheduleId: string;
     readonly limit: number;

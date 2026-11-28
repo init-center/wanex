@@ -105,6 +105,10 @@ export interface ConversationAssistantPort {
     readonly sessionId?: string;
     readonly turnId?: string;
   }): Promise<ConversationAssistantSelection>;
+  readMany?(request: {
+    readonly sessionId: string;
+    readonly turnIds: readonly string[];
+  }): Promise<ReadonlyMap<string, ConversationAssistantSelection>>;
 }
 
 export interface ConversationAssistantSelection {

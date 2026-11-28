@@ -70,6 +70,8 @@ export class AssistantDirectory {
   private readonly listeners = new Set<() => void>();
   private readonly profiles = new Map<string, DesktopServerProfile>();
   private readonly history: Map<string, CachedHistory>;
+  private readonly historyJson = new Map<string, string>();
+  private readonly directoryFingerprints = new Map<string, string>();
   private closed = false;
   private revision = 0;
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -80,6 +82,9 @@ export class AssistantDirectory {
 
   constructor(local: Client, private readonly bridge: DesktopAssistantRendererBridge | undefined, private readonly storage?: HistoryStorage) {
     this.history = readHistory(storage);
+    for (const [k, value] of this.history) {
+      this.historyJson.set(k, JSON.stringify(value));
+    }
     this.entries.set("local", this.observe("local", { kind: "local" }, local));
   }
 
@@ -314,16 +319,31 @@ export class AssistantDirectory {
         entry.index = snapshot;
         const profile = this.profiles.get(key);
         const saved = { fingerprint: profile === undefined ? "local" : profileFingerprint(profile), recent: cleanRows(snapshot.view.recentSessions), archived: cleanRows(snapshot.view.archivedSessions) };
-        if (JSON.stringify(this.history.get(key)) !== JSON.stringify(saved)) {
+        const savedJson = JSON.stringify(saved);
+        const historyChanged = this.historyJson.get(key) !== savedJson;
+        if (historyChanged) {
+          this.historyJson.set(key, savedJson);
           this.history.set(key, saved); writeHistory(this.storage, this.history);
         }
         const scope = snapshot.view.selection?.kind === "team" ? `team:${snapshot.view.selection.conversationId}` : snapshot.conversation.sessionId;
         if (scope !== undefined) {
           entry.conversations.set(scope, snapshot);
         }
+        const wasUnavailable = entry.unavailable;
         entry.unavailable = false;
         this.syncTrayStatus();
-        this.changed();
+        const nextFingerprint = JSON.stringify({
+          savedJson,
+          selection: snapshot.view?.selection,
+          sessionId: snapshot.conversation?.sessionId,
+          pinnedGroups: snapshot.status?.ok ? snapshot.status.value?.state?.preferences?.pinnedGroups : undefined,
+          groups: (snapshot.team?.conversations ?? []).map(g => [g.conversationId, g.title, g.activeRound, g.updatedAt]),
+          activity: entry.activity.counts(),
+        });
+        if (historyChanged || wasUnavailable || this.directoryFingerprints.get(key) !== nextFingerprint) {
+          this.directoryFingerprints.set(key, nextFingerprint);
+          this.changed();
+        }
       }
       return snapshot;
     };

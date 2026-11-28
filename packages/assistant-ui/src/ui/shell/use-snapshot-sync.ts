@@ -10,15 +10,9 @@ import { snapshotCoversInvalidation } from "../../client/event-position.js";
 import { useConversationDetails } from "./use-conversation-details.js";
 import { retainPendingConversationDetails } from "../../application/conversation/details.js";
 import { preserveExpandedConversationHistory } from "../../application/conversation/projection.js";
-import { appendAssistantPart, checkpointAssistantStream, reconnectAssistantStream, mergeAssistantStreams, shouldDiscardAssistantStream,
-  type AssistantStream } from "../../application/conversation/stream.js";
-const MAX_BUFFERED_CONVERSATIONS = 8;
+import { appendAssistantPart, checkpointAssistantStream, reconnectAssistantStream, mergeAssistantStreams, shouldDiscardAssistantStream } from "../../application/conversation/stream.js";
+import { TransientStreamStore } from "./transient-stream-store.js";
 type StreamState = "connecting" | "open" | "reconnecting" | "unavailable";
-
-interface BufferedAssistantContent {
-  readonly operationId: string;
-  readonly stream: AssistantStream;
-}
 
 export function useSnapshotSync(
   client: Client,
@@ -26,6 +20,7 @@ export function useSnapshotSync(
   onClientEvent?: (event: ClientEvent) => void,
 ): {
   readonly snapshot: Snapshot | undefined;
+  readonly transientStreamStore: TransientStreamStore;
   readonly snapshotError: string | undefined;
   readonly snapshotErrorIsFallback: boolean;
   readonly snapshotRetrying: boolean;
@@ -42,6 +37,7 @@ export function useSnapshotSync(
 } {
   const clientEventObserver = useRef(onClientEvent);
   clientEventObserver.current = onClientEvent;
+  const [transientStreamStore] = useState(() => new TransientStreamStore());
   const [snapshot, setSnapshot] = useState<Snapshot | undefined>(
     initialSnapshot,
   );
@@ -51,9 +47,6 @@ export function useSnapshotSync(
   const [snapshotReadAttempt, setSnapshotReadAttempt] = useState(0);
   const [streamState, setStreamState] = useState<StreamState>("open");
   const snapshotRef = useRef(snapshot);
-  const bufferedAssistantContent = useRef(
-    new Map<string, BufferedAssistantContent>(),
-  );
   const requestGeneration = useRef(0);
   const latestAdoptedGeneration = useRef(0);
   const retryInFlight = useRef(false);
@@ -72,16 +65,11 @@ export function useSnapshotSync(
     latestAdoptedGeneration.current = generation;
     setSnapshotError(undefined);
     setSnapshotErrorIsFallback(false);
-    if (snapshotRef.current?.eventStreamId !== next.eventStreamId) {
-      bufferedAssistantContent.current.clear();
-    }
-    const adopted = applyBufferedAssistantContent(
-      preserveTransientAssistantContent(snapshotRef.current, next),
-      bufferedAssistantContent.current,
-    );
+    transientStreamStore.syncSnapshot(snapshotRef.current, next);
+    const adopted = preserveTransientAssistantContent(snapshotRef.current, next);
     snapshotRef.current = adopted;
     setSnapshot(adopted);
-  }, []);
+  }, [transientStreamStore]);
   const adoptArrivedSnapshot = useCallback((next: Snapshot) => {
     adoptSnapshot(next, beginRequest());
   }, [adoptSnapshot, beginRequest]);
@@ -134,7 +122,7 @@ export function useSnapshotSync(
         }
         if (event.kind === "stream-state") {
           setStreamState(event.state);
-          if (event.state === "unavailable") bufferedAssistantContent.current.clear();
+          if (event.state === "unavailable") transientStreamStore.clearAll();
           return;
         }
         setStreamState("open");
@@ -144,18 +132,15 @@ export function useSnapshotSync(
           if (matched?.operation?.capabilities.terminal === true || matched?.state === "recovery_required") return;
           if (matched?.operation?.activeAttemptId !== undefined && matched.operation.activeAttemptId !== event.attemptId) return;
           clientEventObserver.current?.(event);
-          bufferAssistantDelta(bufferedAssistantContent.current, event);
-          if (current !== undefined) {
-            const next = applyBufferedAssistantContent(
-              current,
-              bufferedAssistantContent.current,
-            );
-            if (next !== current) {
-              snapshotRef.current = next;
-              setSnapshot(next);
-            }
+          const pending = transientStreamStore.getEntry(event.sessionId);
+          const stream = appendAssistantPart(
+            pending?.operationId === event.operationId ? pending.stream : matched?.transientAssistant,
+            event,
+          );
+          transientStreamStore.setStream(event.sessionId, event.operationId, stream);
+          if (current !== undefined && matchesConversation(current, event)) {
+            return;
           }
-          if (current !== undefined && matchesConversation(current, event)) return;
           scheduleRefresh();
           return;
         }
@@ -164,7 +149,7 @@ export function useSnapshotSync(
           event.operationId !== undefined &&
           event.sessionId !== undefined
         ) {
-          const pending = bufferedAssistantContent.current.get(event.sessionId);
+          const pending = transientStreamStore.getEntry(event.sessionId);
           if (event.reconnect !== undefined) {
             const current = snapshotRef.current;
             const matched = current === undefined ? undefined : matchingConversation(current, event);
@@ -172,20 +157,13 @@ export function useSnapshotSync(
                 (matched?.operation?.activeAttemptId === undefined || matched.operation.activeAttemptId === event.reconnect.attemptId)) {
               const stream = reconnectAssistantStream(pending?.operationId === event.operationId ? pending.stream : matched?.transientAssistant,
                 event.reconnect, event.completedInvocationId, event.reconnect.sequence, event.reconnect.at);
-              bufferedAssistantContent.current.delete(event.sessionId);
-              bufferedAssistantContent.current.set(event.sessionId, { operationId: event.operationId, stream });
-              trimAssistantBuffer(bufferedAssistantContent.current);
-              if (current !== undefined) {
-                const next = applyBufferedAssistantContent(current, bufferedAssistantContent.current);
-                snapshotRef.current = next;
-                setSnapshot(next);
-              }
+              transientStreamStore.setStream(event.sessionId, event.operationId, stream);
             }
           } else if (pending?.operationId === event.operationId) {
             if (event.completedInvocationId === undefined) {
-              bufferedAssistantContent.current.delete(event.sessionId);
+              transientStreamStore.deleteSession(event.sessionId);
               const current = snapshotRef.current;
-              if (current?.conversation.sessionId === event.sessionId && current.conversation.operationId === undefined) {
+              if (current?.conversation.sessionId === event.sessionId && current.conversation.operationId === undefined && current.conversation.transientAssistant !== undefined) {
                 const { transientAssistant: _stream, ...conversation } = current.conversation;
                 const next = { ...current, conversation };
                 snapshotRef.current = next;
@@ -194,7 +172,7 @@ export function useSnapshotSync(
             } else {
               const stream = checkpointAssistantStream(pending.stream, event.completedInvocationId,
                 pending.stream.lastSequence, pending.stream.updatedAt);
-              if (stream !== undefined) bufferedAssistantContent.current.set(event.sessionId, { ...pending, stream });
+              if (stream !== undefined) transientStreamStore.setStreamSilent(event.sessionId, event.operationId, stream);
             }
           }
         }
@@ -255,6 +233,7 @@ export function useSnapshotSync(
     client,
     initialSnapshot,
     snapshotReadAttempt,
+    transientStreamStore,
   ]);
 
   const retrySnapshot = useCallback(() => {
@@ -281,6 +260,7 @@ export function useSnapshotSync(
 
   return {
     snapshot,
+    transientStreamStore,
     snapshotError,
     snapshotErrorIsFallback,
     snapshotRetrying,
@@ -294,28 +274,6 @@ export function useSnapshotSync(
   };
 }
 
-function bufferAssistantDelta(
-  buffered: Map<string, BufferedAssistantContent>,
-  event: Extract<import("../../client/contracts.js").ClientEvent, { kind: "assistant-part-delta" }>,
-): void {
-  const current = buffered.get(event.sessionId);
-  const stream = appendAssistantPart(current?.operationId === event.operationId ? current.stream : undefined, event);
-  buffered.delete(event.sessionId);
-  buffered.set(event.sessionId, {
-    operationId: event.operationId,
-    stream,
-  });
-  trimAssistantBuffer(buffered);
-}
-
-function trimAssistantBuffer(buffered: Map<string, BufferedAssistantContent>): void {
-  while (buffered.size > MAX_BUFFERED_CONVERSATIONS) {
-    const oldest = buffered.keys().next().value as string | undefined;
-    if (oldest === undefined) break;
-    buffered.delete(oldest);
-  }
-}
-
 function mapConversations(snapshot: Snapshot, project: (conversation: ConversationViewModel) => ConversationViewModel): Snapshot {
   const conversation = project(snapshot.conversation);
   const work = snapshot.team.work?.map(item => {
@@ -325,17 +283,6 @@ function mapConversations(snapshot: Snapshot, project: (conversation: Conversati
   const teamChanged = work?.some((item, index) => item !== snapshot.team.work?.[index]) ?? false;
   if (conversation === snapshot.conversation && !teamChanged) return snapshot;
   return {...snapshot, conversation, ...(teamChanged ? {team: {...snapshot.team, work: work!}} : {})};
-}
-
-function applyBufferedAssistantContent(snapshot: Snapshot, buffered: ReadonlyMap<string, BufferedAssistantContent>): Snapshot {
-  return mapConversations(snapshot, conversation => {
-    if (shouldDiscardAssistantStream(conversation.state, conversation.operation?.error?.code)) return withoutConversationStream(conversation);
-    const pending = conversation.sessionId === undefined ? undefined : buffered.get(conversation.sessionId);
-    if (pending === undefined || conversation.operationId !== undefined && conversation.operationId !== pending.operationId ||
-      conversation.operation?.activeAttemptId !== undefined && conversation.operation.activeAttemptId !== pending.stream.attemptId) return conversation;
-    const stream = mergeAssistantStreams(pending.stream, conversation.transientAssistant)!;
-    return {...conversation, transientAssistant: stream};
-  });
 }
 
 function preserveTransientAssistantContent(current: Snapshot | undefined, candidate: Snapshot): Snapshot {

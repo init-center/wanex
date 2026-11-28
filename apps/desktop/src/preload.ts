@@ -67,6 +67,18 @@ const serverBridge: DesktopServerRendererBridge = {
 contextBridge.exposeInMainWorld("wanexServer", Object.freeze(serverBridge));
 
 const assistantEventRelay = createDesktopAssistantEventRelay();
+const summonListeners = new Set<(mode: DesktopSummonMode) => void>();
+let pendingSummonMode: DesktopSummonMode | undefined;
+ipcRenderer.on(
+  DESKTOP_ASSISTANT_IPC.summon,
+  (_event: Electron.IpcRendererEvent, value: DesktopSummonMode) => {
+    if (summonListeners.size === 0) {
+      pendingSummonMode = value;
+      return;
+    }
+    for (const listener of [...summonListeners]) listener(value);
+  },
+);
 const assistantBridge: DesktopAssistantRendererBridge = {
   async notifyAttention(value) {
     if (!isAttentionNotification(value)) throw new Error("Invalid notification");
@@ -90,12 +102,14 @@ const assistantBridge: DesktopAssistantRendererBridge = {
     };
   },
   subscribeSummon(listener) {
-    const receive = (_event: Electron.IpcRendererEvent, value: DesktopSummonMode) => {
-      listener(value);
-    };
-    ipcRenderer.on(DESKTOP_ASSISTANT_IPC.summon, receive);
+    summonListeners.add(listener);
+    if (pendingSummonMode !== undefined) {
+      const queued = pendingSummonMode;
+      pendingSummonMode = undefined;
+      listener(queued);
+    }
     return () => {
-      ipcRenderer.removeListener(DESKTOP_ASSISTANT_IPC.summon, receive);
+      summonListeners.delete(listener);
     };
   },
   readNavigation: () => ipcRenderer.invoke(DESKTOP_ASSISTANT_IPC.readNavigation),
@@ -193,6 +207,20 @@ const cardsBridge: DesktopCardsRendererBridge = {
 };
 contextBridge.exposeInMainWorld("wanexCards", Object.freeze(cardsBridge));
 
+const openSessionListeners = new Set<(sessionId: string | undefined) => void>();
+let pendingOpenSession: { readonly hasValue: true; readonly sessionId: string | undefined } | undefined;
+ipcRenderer.on(
+  DESKTOP_QUICK_ASK_IPC.openSessionEvent,
+  (_event: Electron.IpcRendererEvent, value: string | null | undefined) => {
+    const normalized = typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+    if (openSessionListeners.size === 0) {
+      pendingOpenSession = { hasValue: true, sessionId: normalized };
+      return;
+    }
+    for (const listener of [...openSessionListeners]) listener(normalized);
+  },
+);
+
 const quickAskBridge: DesktopQuickAskRendererBridge = {
   captureRegion: () => ipcRenderer.invoke(DESKTOP_QUICK_ASK_IPC.captureRegion),
   async openScreenPermissionSettings() {
@@ -226,12 +254,14 @@ const quickAskBridge: DesktopQuickAskRendererBridge = {
     };
   },
   subscribeOpenSession(listener) {
-    const receive = (_event: Electron.IpcRendererEvent, value: string | null | undefined) => {
-      listener(typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined);
-    };
-    ipcRenderer.on(DESKTOP_QUICK_ASK_IPC.openSessionEvent, receive);
+    openSessionListeners.add(listener);
+    if (pendingOpenSession !== undefined) {
+      const queued = pendingOpenSession.sessionId;
+      pendingOpenSession = undefined;
+      listener(queued);
+    }
     return () => {
-      ipcRenderer.removeListener(DESKTOP_QUICK_ASK_IPC.openSessionEvent, receive);
+      openSessionListeners.delete(listener);
     };
   },
 };

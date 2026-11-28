@@ -400,7 +400,7 @@ jobs:
       - if: matrix.target == 'linux-x64'
         run: >-
           sudo apt-get update && sudo apt-get install --yes
-          bubblewrap expect gnome-keyring dbus dbus-x11 xvfb
+          bubblewrap expect gnome-keyring dbus dbus-x11 xvfb openbox
           libnss3 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libdrm2
           libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2t64
       - if: matrix.target == 'linux-x64'
@@ -429,13 +429,17 @@ jobs:
         run: pnpm proof:desktop -- --suite native --interactive
       - if: matrix.desktop && matrix.target == 'linux-x64'
         name: Native desktop interaction acceptance
-        run: xvfb-run --auto-servernum --server-args="-screen 0 1440x960x24" node ./scripts/run-linux-keyring-session.mjs pnpm proof:desktop -- --suite native --interactive
+        run: >-
+          xvfb-run --auto-servernum --server-args="-screen 0 1440x960x24"
+          bash -lc 'openbox >/dev/null 2>&1 & wm_pid=$!; trap "kill $wm_pid 2>/dev/null || true" EXIT; node ./scripts/run-linux-keyring-session.mjs pnpm proof:desktop -- --suite native --interactive'
       - if: matrix.desktop && matrix.target != 'linux-x64'
         name: Desktop startup performance
         run: pnpm proof:desktop -- --suite performance --interactive
       - if: matrix.desktop && matrix.target == 'linux-x64'
         name: Desktop startup performance
-        run: xvfb-run --auto-servernum --server-args="-screen 0 1440x960x24" node ./scripts/run-linux-keyring-session.mjs pnpm proof:desktop -- --suite performance --interactive
+        run: >-
+          xvfb-run --auto-servernum --server-args="-screen 0 1440x960x24"
+          bash -lc 'openbox >/dev/null 2>&1 & wm_pid=$!; trap "kill $wm_pid 2>/dev/null || true" EXIT; node ./scripts/run-linux-keyring-session.mjs pnpm proof:desktop -- --suite performance --interactive'
       - run: pnpm proof:native-runtime -- --artifact-dir target/distribution/native
       - if: matrix.target == 'linux-x64'
         run: node ./scripts/run-linux-keyring-session.mjs pnpm proof:tui -- --native-artifact-dir target/distribution/native

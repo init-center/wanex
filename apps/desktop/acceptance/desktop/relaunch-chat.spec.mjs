@@ -172,7 +172,8 @@ async function exerciseClipboard({ application, page, users, assistants }) {
   // Keep native clipboard data in the test process only; never in logs or receipts.
   const saved = native ? await application.evaluate(({ clipboard }) => ({
     text: clipboard.readText(), html: clipboard.readHTML(), rtf: clipboard.readRTF(),
-    image: clipboard.readImage().toDataURL(), bookmark: clipboard.readBookmark(),
+    image: clipboard.readImage().toDataURL(),
+    bookmark: typeof clipboard.readBookmark === 'function' ? clipboard.readBookmark() : { title: '', url: '' },
   })) : undefined
   let lastCopied
   try {

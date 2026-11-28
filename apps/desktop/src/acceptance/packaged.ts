@@ -28,7 +28,7 @@ export async function runPackagedAcceptance(options: {
   const acceptancePolicy = acceptance?.policy;
   acceptance?.present(activeWindow);
   const rendererStartupMs = (await activeWindow.webContents.executeJavaScript(
-    `(${waitForDesktopInteractive.toString()})()`,
+    `(${waitForDesktopInteractive.toString()})(20000)`,
     true,
   )) as import("../renderer/startup.js").DesktopRendererStartupTimings;
   const interactiveAt = performance.now();

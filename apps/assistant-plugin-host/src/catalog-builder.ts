@@ -12,7 +12,7 @@ import {
   type PluginInstallRecord,
   type PluginManifestRecord,
 } from "@wanex/plugin"
-import type { PluginInstallState } from "@wanex/protocol"
+import { canonicalJson, type PluginInstallState } from "@wanex/protocol"
 import { projectPluginPackageCommandContributions } from "./manifest/commands.js"
 import { PluginActionHostRegistry } from "./action-host-registry.js"
 import type {
@@ -203,9 +203,9 @@ function assertMatchingIdentity(
     layout.pluginId !== manifest.pluginId ||
     layout.version !== manifest.version ||
     manifest.name !== layout.name ||
-    stableJson(manifest.entry ?? null) !== stableJson(layout.entry) ||
-    stableJson(manifest.capabilities) !== stableJson(layout.capabilities) ||
-    stableJson(manifest.metadata ?? null) !== stableJson(layout.metadata ?? null)
+    canonicalJson(manifest.entry ?? null) !== canonicalJson(layout.entry) ||
+    canonicalJson(manifest.capabilities) !== canonicalJson(layout.capabilities) ||
+    canonicalJson(manifest.metadata ?? null) !== canonicalJson(layout.metadata ?? null)
   ) {
     throw new PluginCatalogBuildError(
       "identity_mismatch",
@@ -240,7 +240,7 @@ function revisionForArtifacts(artifacts: readonly PluginCatalogArtifact[]): stri
       ),
     )
   return `plugin-catalog:sha256:${createHash("sha256")
-    .update(stableJson(identity))
+    .update(canonicalJson(identity))
     .digest("hex")}`
 }
 
@@ -265,19 +265,4 @@ function diagnosticForError(error: unknown): {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
-}
-
-function stableJson(value: unknown): string {
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value) ?? "null"
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map(stableJson).join(",")}]`
-  }
-  const entries = Object.entries(value as Record<string, unknown>)
-    .filter(([, item]) => item !== undefined)
-    .sort(([left], [right]) => left.localeCompare(right))
-  return `{${entries
-    .map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`)
-    .join(",")}}`
 }

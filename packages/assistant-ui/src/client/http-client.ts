@@ -78,6 +78,48 @@ export function createHttpClient(
     ? undefined
     : createChannelSettingsClient(options.channelSettingsPath);
 
+  async function requestAudioConfig<TConfig, TReadiness, TKind extends string>(params: {
+    readonly path: string | undefined;
+    readonly pathLabel: string;
+    readonly method: "GET" | "PUT";
+    readonly kind: TKind;
+    readonly errorMessage: string;
+    readonly body?: unknown;
+    readonly attachCode?: boolean;
+  }): Promise<{ readonly kind: TKind; readonly config: TConfig; readonly readiness: TReadiness }> {
+    const path = requiredHostPath(params.path, params.pathLabel);
+    const response = await fetchImpl(path, {
+      method: params.method,
+      headers: {
+        accept: "application/json",
+        ...(params.body === undefined ? {} : { "content-type": "application/json" }),
+        "x-wanex-host-session": options.hostSessionToken,
+      },
+      ...(params.body === undefined ? {} : { body: JSON.stringify(params.body) }),
+    });
+    const payload = await readHostJson<{
+      readonly ok?: boolean;
+      readonly kind?: string;
+      readonly config?: TConfig;
+      readonly readiness?: TReadiness;
+      readonly code?: string;
+      readonly message?: string;
+    }>(response);
+    if (
+      !response.ok ||
+      payload.ok !== true ||
+      payload.config === undefined ||
+      payload.readiness === undefined
+    ) {
+      const error = hostResponseError(payload, response, params.errorMessage) as Error & {
+        code?: string;
+      };
+      if (params.attachCode && typeof payload.code === "string") error.code = payload.code;
+      throw error;
+    }
+    return { kind: params.kind, config: payload.config, readiness: payload.readiness };
+  }
+
   const client: Client = {
     async readConversationMemories(input) {
       const response = await sendRequest({ kind: "web.request", operation: "dispatchAction",
@@ -187,85 +229,32 @@ export function createHttpClient(
     ...(options.audioTranscriptionPath === undefined
       ? {}
       : {
-          async readAudioTranscriptionConfig() {
-            const path = requiredHostPath(
-              options.audioTranscriptionPath,
-              "audio transcription configuration",
-            );
-            const response = await fetchImpl(path, {
+          readAudioTranscriptionConfig: () =>
+            requestAudioConfig<
+              import("./contracts.js").AudioTranscriptionConfigView,
+              import("./contracts.js").AudioTranscriptionReadiness,
+              "web.audio-transcription-config"
+            >({
+              path: options.audioTranscriptionPath,
+              pathLabel: "audio transcription configuration",
               method: "GET",
-              headers: {
-                accept: "application/json",
-                "x-wanex-host-session": options.hostSessionToken,
-              },
-            });
-            const payload = await readHostJson<{
-              readonly ok?: boolean;
-              readonly kind?: string;
-              readonly config?: import("./contracts.js").AudioTranscriptionConfigView;
-              readonly readiness?: import("./contracts.js").AudioTranscriptionReadiness;
-              readonly message?: string;
-            }>(response);
-            if (
-              !response.ok ||
-              payload.ok !== true ||
-              payload.config === undefined ||
-              payload.readiness === undefined
-            ) {
-              throw hostResponseError(
-                payload,
-                response,
-                "Could not load voice input settings",
-              );
-            }
-            return {
               kind: "web.audio-transcription-config",
-              config: payload.config,
-              readiness: payload.readiness,
-            };
-          },
-          async saveAudioTranscriptionConfig(request) {
-            const path = requiredHostPath(
-              options.audioTranscriptionPath,
-              "audio transcription configuration",
-            );
-            const response = await fetchImpl(path, {
+              errorMessage: "Could not load voice input settings",
+            }),
+          saveAudioTranscriptionConfig: (request) =>
+            requestAudioConfig<
+              import("./contracts.js").AudioTranscriptionConfigView,
+              import("./contracts.js").AudioTranscriptionReadiness,
+              "web.audio-transcription-config"
+            >({
+              path: options.audioTranscriptionPath,
+              pathLabel: "audio transcription configuration",
               method: "PUT",
-              headers: {
-                accept: "application/json",
-                "content-type": "application/json",
-                "x-wanex-host-session": options.hostSessionToken,
-              },
-              body: JSON.stringify(request),
-            });
-            const payload = await readHostJson<{
-              readonly ok?: boolean;
-              readonly kind?: string;
-              readonly config?: import("./contracts.js").AudioTranscriptionConfigView;
-              readonly readiness?: import("./contracts.js").AudioTranscriptionReadiness;
-              readonly code?: string;
-              readonly message?: string;
-            }>(response);
-            if (
-              !response.ok ||
-              payload.ok !== true ||
-              payload.config === undefined ||
-              payload.readiness === undefined
-            ) {
-              const error = hostResponseError(
-                payload,
-                response,
-                "Could not save voice input settings",
-              ) as Error & { code?: string };
-              if (typeof payload.code === "string") error.code = payload.code;
-              throw error;
-            }
-            return {
               kind: "web.audio-transcription-config",
-              config: payload.config,
-              readiness: payload.readiness,
-            };
-          },
+              errorMessage: "Could not save voice input settings",
+              body: request,
+              attachCode: true,
+            }),
           async transcribeAudio(request) {
             const path = requiredHostPath(
               options.audioTranscriptionPath,
@@ -321,86 +310,32 @@ export function createHttpClient(
     ...(options.audioSpeechPath === undefined
       ? {}
       : {
-          async readAudioSpeechConfig() {
-            const path = requiredHostPath(
-              options.audioSpeechPath,
-              "audio speech configuration",
-            );
-            const response = await fetchImpl(path, {
+          readAudioSpeechConfig: () =>
+            requestAudioConfig<
+              import("./contracts.js").AudioSpeechConfigView,
+              import("./contracts.js").AudioSpeechReadiness,
+              "web.audio-speech-config"
+            >({
+              path: options.audioSpeechPath,
+              pathLabel: "audio speech configuration",
               method: "GET",
-              headers: {
-                accept: "application/json",
-                "x-wanex-host-session": options.hostSessionToken,
-              },
-            });
-            const payload = await readHostJson<{
-              readonly ok?: boolean;
-              readonly kind?: string;
-              readonly config?: import("./contracts.js").AudioSpeechConfigView;
-              readonly readiness?: import("./contracts.js").AudioSpeechReadiness;
-              readonly code?: string;
-              readonly message?: string;
-            }>(response);
-            if (
-              !response.ok ||
-              payload.ok !== true ||
-              payload.config === undefined ||
-              payload.readiness === undefined
-            ) {
-              throw hostResponseError(
-                payload,
-                response,
-                "Could not load voice output settings",
-              );
-            }
-            return {
               kind: "web.audio-speech-config",
-              config: payload.config,
-              readiness: payload.readiness,
-            };
-          },
-          async saveAudioSpeechConfig(request) {
-            const path = requiredHostPath(
-              options.audioSpeechPath,
-              "audio speech configuration",
-            );
-            const response = await fetchImpl(path, {
+              errorMessage: "Could not load voice output settings",
+            }),
+          saveAudioSpeechConfig: (request) =>
+            requestAudioConfig<
+              import("./contracts.js").AudioSpeechConfigView,
+              import("./contracts.js").AudioSpeechReadiness,
+              "web.audio-speech-config"
+            >({
+              path: options.audioSpeechPath,
+              pathLabel: "audio speech configuration",
               method: "PUT",
-              headers: {
-                accept: "application/json",
-                "content-type": "application/json",
-                "x-wanex-host-session": options.hostSessionToken,
-              },
-              body: JSON.stringify(request),
-            });
-            const payload = await readHostJson<{
-              readonly ok?: boolean;
-              readonly kind?: string;
-              readonly config?: import("./contracts.js").AudioSpeechConfigView;
-              readonly readiness?: import("./contracts.js").AudioSpeechReadiness;
-              readonly code?: string;
-              readonly message?: string;
-            }>(response);
-            if (
-              !response.ok ||
-              payload.ok !== true ||
-              payload.config === undefined ||
-              payload.readiness === undefined
-            ) {
-              const error = hostResponseError(
-                payload,
-                response,
-                "Could not save voice output settings",
-              ) as Error & { code?: string };
-              if (typeof payload.code === "string") error.code = payload.code;
-              throw error;
-            }
-            return {
               kind: "web.audio-speech-config",
-              config: payload.config,
-              readiness: payload.readiness,
-            };
-          },
+              errorMessage: "Could not save voice output settings",
+              body: request,
+              attachCode: true,
+            }),
           async synthesizeSpeech(request, callOptions) {
             const path = requiredHostPath(
               options.audioSpeechPath,

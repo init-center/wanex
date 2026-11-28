@@ -1,21 +1,18 @@
-import {
-  type ConnectorRegistrationRecord,
-  type JsonValue,
-  type ListConnectorRegistrationsRequest,
-  type PutConnectorRegistrationRequest,
-  type UpdateConnectorRegistrationStateRequest
+import type {
+  ConnectorRegistrationRecord,
+  JsonValue,
+  ListConnectorRegistrationsRequest,
+  PutConnectorRegistrationRequest,
+  UpdateConnectorRegistrationStateRequest
 } from "@wanex/protocol"
 
-import {
-  expectNumber,
-  expectString,
-  isRecord,
-  optionalNumber,
-  withOptionalFields
-} from "./codec-helpers.js"
+import { rpcRecord, toRpcJsonValue, withOptionalFields } from "./codec-helpers.js"
 import { expectConnectorRegistrationState } from "./codec-connector-enums.js"
-import { toRpcJsonValue } from "./codec-common.js"
-import type { ListConnectorRegistrationsWire, PutConnectorRegistrationWire, UpdateConnectorRegistrationStateWire } from "./generated/storage-rpc.js"
+import type {
+  ListConnectorRegistrationsWire,
+  PutConnectorRegistrationWire,
+  UpdateConnectorRegistrationStateWire
+} from "./generated/storage-rpc.js"
 
 export function toRpcPutConnectorRegistrationRequest(
   request: PutConnectorRegistrationRequest
@@ -44,40 +41,23 @@ export function toRpcListConnectorRegistrationsRequest(
 export function toRpcUpdateConnectorRegistrationStateRequest(
   request: UpdateConnectorRegistrationStateRequest
 ): UpdateConnectorRegistrationStateWire {
-  return {
-    connector_id: request.connectorId,
-    state: request.state
-  }
+  return { connector_id: request.connectorId, state: request.state }
 }
 
 export function fromRpcConnectorRegistrationRecord(
   value: JsonValue
 ): ConnectorRegistrationRecord {
-  if (!isRecord(value)) {
-    throw new Error("connector registration must be an object")
-  }
+  const r = rpcRecord(value, "connector_registration", "connector registration")
   return withOptionalFields(
     {
-      id: expectString(value.id, "connector_registration.id"),
-      connectorId: expectString(
-        value.connector_id,
-        "connector_registration.connector_id"
-      ),
-      pluginId: expectString(value.plugin_id, "connector_registration.plugin_id"),
-      pluginVersion: expectString(
-        value.plugin_version,
-        "connector_registration.plugin_version"
-      ),
-      state: expectConnectorRegistrationState(value.state),
-      createdAt: expectNumber(value.created_at, "connector_registration.created_at"),
-      updatedAt: expectNumber(value.updated_at, "connector_registration.updated_at")
+      id: r.str("id"),
+      connectorId: r.str("connector_id"),
+      pluginId: r.str("plugin_id"),
+      pluginVersion: r.str("plugin_version"),
+      state: expectConnectorRegistrationState(r.raw.state),
+      createdAt: r.num("created_at"),
+      updatedAt: r.num("updated_at")
     },
-    {
-      metadata: value.metadata ?? undefined,
-      disabledAt: optionalNumber(
-        value.disabled_at,
-        "connector_registration.disabled_at"
-      )
-    }
+    { metadata: r.optJson("metadata"), disabledAt: r.optNum("disabled_at") }
   )
 }

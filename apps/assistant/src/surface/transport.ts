@@ -20,6 +20,7 @@ import {
   surfaceClientTransportError,
   transportFailureError,
 } from "./validation.js";
+import { markPrevalidatedSurfaceTransport } from "./client/transport.js";
 
 export const SURFACE_TRANSPORT_OPERATIONS = {
   descriptor: "descriptor",
@@ -142,7 +143,7 @@ export async function handleSurfaceTransportRequest(
 export function createMessageSurfaceClientTransport(
   options: MessageSurfaceClientTransportOptions,
 ): SurfaceClientTransport {
-  return {
+  return markPrevalidatedSurfaceTransport({
     async descriptor() {
       const response = await options.send({
         kind: "assistant.surface-transport.request",
@@ -204,7 +205,7 @@ export function createMessageSurfaceClientTransport(
         }
       });
     },
-  };
+  });
 }
 
 function parseSurfaceTransportRequest(input: unknown):

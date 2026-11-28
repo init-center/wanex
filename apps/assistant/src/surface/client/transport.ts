@@ -12,6 +12,17 @@ import type {
   SurfaceClientRequestOptions,
 } from "./contracts.js";
 
+const prevalidatedSurfaceTransports = new WeakSet<SurfaceClientTransport>();
+
+export function markPrevalidatedSurfaceTransport<T extends SurfaceClientTransport>(transport: T): T {
+  prevalidatedSurfaceTransports.add(transport);
+  return transport;
+}
+
+export function isPrevalidatedSurfaceTransport(transport: SurfaceClientTransport): boolean {
+  return prevalidatedSurfaceTransports.has(transport);
+}
+
 export function createInProcessSurfaceClientTransport(
   surface: SurfaceAdapter,
 ): SurfaceClientTransport {
@@ -41,7 +52,10 @@ export async function dispatchTyped<T>(request: {
   const commandRequest = createCommandRequest(request);
   try {
     const response = await request.transport.dispatchSurfaceCommand(commandRequest);
-    if (!isSurfaceEnvelope(response, request.command)) {
+    if (
+      !isPrevalidatedSurfaceTransport(request.transport) &&
+      !isSurfaceEnvelope(response, request.command)
+    ) {
       return rejectedClientEnvelope({
         events: request.events,
         command: request.command,

@@ -74,10 +74,25 @@ Target: Remove redundant type-erasing runtime guards, duplicated utility impleme
    - Consolidate repeated `isRecord` helpers and 5 duplicated browser resource fetch+SHA-256 flows (`a2ui-card`, `html-artifact-card`, `mcp-app-card`, `resources/text`, `image-download`).
    - Replace 6× DOM `<span>` probe mutations in `sandbox-theme.ts` with direct CSS property reads.
 3. **Thin `packages/storage/src/codec-*.ts` (~11.6k LOC)**:
-   - Reduce codecs to thin snake_case↔camelCase wire mappers over the `STORAGE_RPC_SCHEMA_SHA256`-verified Rust RPC boundary, keeping domain validation and digest verification once at write/admission boundaries.
+   - Reduce codecs to thin snake_case↔camelCase wire mappers over the `STORAGE_RPC_SCHEMA_SHA256`-verified Rust RPC boundary, keeping domain validation and digest verification once at write/admission boundaries. *(Enums thinned in Phase 2109; record decoders and zero-copy `toRpcJsonValueFromUnknown` completed in Phase 2110.)*
 4. **Low-severity cleanups**:
    - Replace `Buffer.from(text).toString("utf8") !== text` (`packages/workspace/src/changesets/validate.ts`) and manual surrogate loops (`packages/runtime/src/resources/document-extraction.ts`) with native `String.prototype.isWellFormed()` / `toWellFormed()`.
    - Relax overly strict closed-world `only(...)` DTO checks in `capability-validation.ts` and `attachment-transport.ts`, and remove unkeyed checksums / canonical round-trip re-encoding on non-authorizing cursors/refs.
+
+---
+
+### Phase 2110 (P2 Completion & Hot-Path Follow-Up) — Storage Record Codec Thinning, Zero-Copy Request Validation & Surface Double-Validation Removal
+
+Target: Complete P2.3 across the remaining `packages/storage/src/codec-*.ts` record decoders, remove redundant deep cloning in `toRpcJsonValueFromUnknown`, eliminate double full-tree Surface response validation and in-process envelope round-trips, and clean up remaining `stableJson`/clone/HTTP duplicates.
+
+1. **Storage codec record thinning & zero-copy `toRpcJsonValueFromUnknown` (`packages/storage/src/`)**:
+   - Validate unknown RPC JSON payloads in-place without cloning arrays/objects while keeping identical finite-number, plain-prototype, and JSON-type errors.
+   - Introduce typed `rpcRecord` wire-decoding helper in `codec-common.ts` and thin the repetitive `fromRpc*` record decoders while preserving every cryptographic digest check, exact-key evidence check, checkpoint redaction contract, and domain invariant.
+2. **Surface transport/client double-validation removal (`apps/assistant/src/surface/`, `packages/assistant-ui/src/application/host.ts`)**:
+   - Mark `createMessageSurfaceClientTransport` as pre-validated via internal `WeakSet` so `createSurfaceClient` validates responses/events once instead of twice, while continuing to validate unverified custom transports.
+   - Use `createInProcessSurfaceClientTransport` directly inside `createHostSurfaceClient` when `observeRequest` is not supplied.
+3. **Remaining canonical JSON, locale-sort, redundant clone & HTTP helper cleanups**:
+   - Unify remaining `stableJson`/`canonical` helpers in `apps/assistant/src/conversation/recovery.ts`, `apps/assistant-plugin-host/src/management/revision.ts`, `apps/assistant-plugin-host/src/catalog-builder.ts`, and `packages/app/src/workflows/plan/conversation.ts` onto `@wanex/protocol`'s `canonicalJson`; fix `localeCompare` in `packages/runtime/src/execution/core/runner-context.ts`; remove double serialize+parse in `apps/assistant-host/src/workspace/context.ts`; deduplicate 4 audio-config fetch methods in `packages/assistant-ui/src/client/http-client.ts`.
 
 ---
 

@@ -23,16 +23,7 @@ import type {
   ReviewObjectiveAttemptReceipt
 } from "@wanex/protocol"
 
-import {
-  expectArray,
-  expectJsonField,
-  expectNumber,
-  expectString,
-  isRecord,
-  optionalNumber,
-  optionalString,
-  withOptionalFields
-} from "./codec-helpers.js"
+import { rpcRecord, withOptionalFields } from "./codec-helpers.js"
 import { fromRpcSubmitSessionTurnReceipt } from "./codec-session-input-records.js"
 import { fromRpcRequestSessionTurnCancelReceipt } from "./codec-session-turn-records.js"
 
@@ -100,361 +91,179 @@ const EVIDENCE_KINDS = [
 ] as const satisfies readonly ObjectiveVerificationEvidenceKind[]
 
 export function fromRpcObjectiveRecord(value: JsonValue): ObjectiveRecord {
-  const record = expectRecord(value, "objective")
+  const r = rpcRecord(value, "objective")
   return withOptionalFields(
     {
-      id: expectString(record.id, "objective.id"),
-      sessionId: expectString(record.session_id, "objective.session_id"),
-      principalId: expectString(record.principal_id, "objective.principal_id"),
-      objective: expectString(record.objective, "objective.objective"),
-      boundaries: stringArray(record.boundaries, "objective.boundaries"),
-      constraints: stringArray(record.constraints, "objective.constraints"),
-      successCriteria: expectArray(
-        record.success_criteria,
-        "objective.success_criteria"
-      ).map(fromRpcSuccessCriterion),
-      verificationPolicy: fromRpcVerificationPolicy(
-        expectJsonField(
-          record,
-          "verification_policy",
-          "objective.verification_policy"
-        )
-      ),
-      stopPolicy: fromRpcStopPolicy(
-        expectJsonField(record, "stop_policy", "objective.stop_policy")
-      ),
-      revision: expectNumber(record.revision, "objective.revision"),
-      state: expectEnum(record.state, "objective.state", OBJECTIVE_STATES),
-      reason: fromRpcObjectiveReason(
-        expectJsonField(record, "reason", "objective.reason")
-      ),
-      createdAt: expectNumber(record.created_at, "objective.created_at"),
-      updatedAt: expectNumber(record.updated_at, "objective.updated_at")
+      id: r.str("id"),
+      sessionId: r.str("session_id"),
+      principalId: r.str("principal_id"),
+      objective: r.str("objective"),
+      boundaries: r.strs("boundaries"),
+      constraints: r.strs("constraints"),
+      successCriteria: r.arr("success_criteria", fromRpcSuccessCriterion),
+      verificationPolicy: r.field("verification_policy", fromRpcVerificationPolicy),
+      stopPolicy: r.field("stop_policy", fromRpcStopPolicy),
+      revision: r.num("revision"),
+      state: r.oneOf("state", "objective.state", OBJECTIVE_STATES),
+      reason: r.field("reason", fromRpcObjectiveReason),
+      createdAt: r.num("created_at"),
+      updatedAt: r.num("updated_at")
     },
-    {
-      activeAttemptId: optionalString(
-        record.active_attempt_id,
-        "objective.active_attempt_id"
-      ),
-      closedAt: optionalNumber(record.closed_at, "objective.closed_at")
-    }
+    { activeAttemptId: r.optStr("active_attempt_id"), closedAt: r.optNum("closed_at") }
   )
 }
 
-export function fromRpcObjectiveAttemptRecord(
-  value: JsonValue
-): ObjectiveAttemptRecord {
-  const record = expectRecord(value, "objective attempt")
+export function fromRpcObjectiveAttemptRecord(value: JsonValue): ObjectiveAttemptRecord {
+  const r = rpcRecord(value, "objective_attempt", "objective attempt")
   return withOptionalFields(
     {
-      id: expectString(record.id, "objective_attempt.id"),
-      objectiveId: expectString(
-        record.objective_id,
-        "objective_attempt.objective_id"
-      ),
-      attemptNumber: expectNumber(
-        record.attempt_number,
-        "objective_attempt.attempt_number"
-      ),
-      inputId: expectString(record.input_id, "objective_attempt.input_id"),
-      turnId: expectString(record.turn_id, "objective_attempt.turn_id"),
-      jobId: expectString(record.job_id, "objective_attempt.job_id"),
-      executionBindingDigest: expectString(
-        record.execution_binding_digest,
-        "objective_attempt.execution_binding_digest"
-      ),
-      trigger: expectEnum(
-        record.trigger,
-        "objective_attempt.trigger",
-        ATTEMPT_TRIGGERS
-      ),
-      idempotencyKey: expectString(
-        record.idempotency_key,
-        "objective_attempt.idempotency_key"
-      ),
-      boundAt: expectNumber(record.bound_at, "objective_attempt.bound_at")
+      id: r.str("id"),
+      objectiveId: r.str("objective_id"),
+      attemptNumber: r.num("attempt_number"),
+      inputId: r.str("input_id"),
+      turnId: r.str("turn_id"),
+      jobId: r.str("job_id"),
+      executionBindingDigest: r.str("execution_binding_digest"),
+      trigger: r.oneOf("trigger", "objective_attempt.trigger", ATTEMPT_TRIGGERS),
+      idempotencyKey: r.str("idempotency_key"),
+      boundAt: r.num("bound_at")
     },
-    {
-      budgetGrantId: optionalString(
-        record.budget_grant_id,
-        "objective_attempt.budget_grant_id"
-      )
-    }
+    { budgetGrantId: r.optStr("budget_grant_id") }
   )
 }
 
 export function fromRpcObjectiveAttemptReviewRecord(
   value: JsonValue
 ): ObjectiveAttemptReviewRecord {
-  const record = expectRecord(value, "objective attempt review")
+  const r = rpcRecord(value, "objective_review", "objective attempt review")
   return withOptionalFields(
     {
-      id: expectString(record.id, "objective_review.id"),
-      objectiveId: expectString(record.objective_id, "objective_review.objective_id"),
-      attemptId: expectString(record.attempt_id, "objective_review.attempt_id"),
-      disposition: expectEnum(
-        record.disposition,
-        "objective_review.disposition",
-        ATTEMPT_DISPOSITIONS
-      ),
-      createdAt: expectNumber(record.created_at, "objective_review.created_at")
+      id: r.str("id"),
+      objectiveId: r.str("objective_id"),
+      attemptId: r.str("attempt_id"),
+      disposition: r.oneOf("disposition", "objective_review.disposition", ATTEMPT_DISPOSITIONS),
+      createdAt: r.num("created_at")
     },
-    { reason: optionalString(record.reason, "objective_review.reason") }
+    { reason: r.optStr("reason") }
   )
 }
 
 export function fromRpcObjectiveVerificationRecord(
   value: JsonValue
 ): ObjectiveVerificationRecord {
-  const record = expectRecord(value, "objective verification")
+  const r = rpcRecord(value, "objective_verification", "objective verification")
   return withOptionalFields(
     {
-      id: expectString(record.id, "objective_verification.id"),
-      objectiveId: expectString(
-        record.objective_id,
-        "objective_verification.objective_id"
-      ),
-      attemptId: expectString(
-        record.attempt_id,
-        "objective_verification.attempt_id"
-      ),
-      requirementId: expectString(
-        record.requirement_id,
-        "objective_verification.requirement_id"
-      ),
-      verifierKind: expectEnum(
-        record.verifier_kind,
-        "objective_verification.verifier_kind",
-        VERIFIER_KINDS
-      ),
-      verifierRef: expectString(
-        record.verifier_ref,
-        "objective_verification.verifier_ref"
-      ),
-      result: expectEnum(
-        record.result,
-        "objective_verification.result",
-        VERIFICATION_RESULTS
-      ),
-      evidence: expectArray(
-        record.evidence,
-        "objective_verification.evidence"
-      ).map(fromRpcVerificationEvidence),
-      createdAt: expectNumber(
-        record.created_at,
-        "objective_verification.created_at"
-      )
+      id: r.str("id"),
+      objectiveId: r.str("objective_id"),
+      attemptId: r.str("attempt_id"),
+      requirementId: r.str("requirement_id"),
+      verifierKind: r.oneOf("verifier_kind", "objective_verification.verifier_kind", VERIFIER_KINDS),
+      verifierRef: r.str("verifier_ref"),
+      result: r.oneOf("result", "objective_verification.result", VERIFICATION_RESULTS),
+      evidence: r.arr("evidence", fromRpcVerificationEvidence),
+      createdAt: r.num("created_at")
     },
-    { reason: optionalString(record.reason, "objective_verification.reason") }
+    { reason: r.optStr("reason") }
   )
 }
 
 export function fromRpcAdmitObjectiveAttemptReceipt(
   value: JsonValue
 ): AdmitObjectiveAttemptReceipt {
-  const receipt = expectRecord(value, "objective attempt admission receipt")
-  const status = expectString(receipt.status, "objective admission status")
+  const r = rpcRecord(value, "objective admission", "objective attempt admission receipt")
+  const status = r.oneOf("status", "objective admission status", ["limit_reached", "admitted"] as const)
+  const objective = r.field("objective", fromRpcObjectiveRecord, "objective admission objective")
   if (status === "limit_reached") {
-    return {
-      status,
-      objective: fromRpcObjectiveRecord(
-        expectJsonField(receipt, "objective", "objective admission objective")
-      )
-    }
-  }
-  if (status !== "admitted") {
-    throw new Error(`invalid objective admission status: ${status}`)
+    return { status, objective }
   }
   return {
     status,
-    objective: fromRpcObjectiveRecord(
-      expectJsonField(receipt, "objective", "objective admission objective")
-    ),
-    attempt: fromRpcObjectiveAttemptRecord(
-      expectJsonField(receipt, "attempt", "objective admission attempt")
-    ),
-    submission: fromRpcSubmitSessionTurnReceipt(
-      expectJsonField(receipt, "submission", "objective admission submission")
-    )
+    objective,
+    attempt: r.field("attempt", fromRpcObjectiveAttemptRecord, "objective admission attempt"),
+    submission: r.field("submission", fromRpcSubmitSessionTurnReceipt, "objective admission submission")
   }
 }
 
 export function fromRpcReviewObjectiveAttemptReceipt(
   value: JsonValue
 ): ReviewObjectiveAttemptReceipt {
-  const receipt = expectRecord(value, "objective review receipt")
+  const r = rpcRecord(value, "objective review", "objective review receipt")
   return {
-    objective: fromRpcObjectiveRecord(
-      expectJsonField(receipt, "objective", "objective review objective")
-    ),
-    attempt: fromRpcObjectiveAttemptRecord(
-      expectJsonField(receipt, "attempt", "objective review attempt")
-    ),
-    review: fromRpcObjectiveAttemptReviewRecord(
-      expectJsonField(receipt, "review", "objective review")
-    ),
-    verifications: expectArray(
-      receipt.verifications,
-      "objective review verifications"
-    ).map(fromRpcObjectiveVerificationRecord)
+    objective: r.field("objective", fromRpcObjectiveRecord, "objective review objective"),
+    attempt: r.field("attempt", fromRpcObjectiveAttemptRecord, "objective review attempt"),
+    review: r.field("review", fromRpcObjectiveAttemptReviewRecord, "objective review"),
+    verifications: r.arr("verifications", fromRpcObjectiveVerificationRecord)
   }
 }
 
 export function fromRpcRequestObjectiveCancelReceipt(
   value: JsonValue
 ): RequestObjectiveCancelReceipt {
-  const receipt = expectRecord(value, "objective cancel receipt")
+  const r = rpcRecord(value, "objective cancel", "objective cancel receipt")
   return withOptionalFields(
-    {
-      objective: fromRpcObjectiveRecord(
-        expectJsonField(receipt, "objective", "objective cancel objective")
-      )
-    },
-    {
-      turnCancellation:
-        receipt.turn_cancellation === null ||
-        receipt.turn_cancellation === undefined
-          ? undefined
-          : fromRpcRequestSessionTurnCancelReceipt(receipt.turn_cancellation)
-    }
+    { objective: r.field("objective", fromRpcObjectiveRecord, "objective cancel objective") },
+    { turnCancellation: r.optField("turn_cancellation", fromRpcRequestSessionTurnCancelReceipt) }
   )
 }
 
 function fromRpcSuccessCriterion(value: JsonValue): ObjectiveSuccessCriterion {
-  const criterion = expectRecord(value, "objective success criterion")
-  return {
-    id: expectString(criterion.id, "objective criterion.id"),
-    description: expectString(
-      criterion.description,
-      "objective criterion.description"
-    )
-  }
+  const r = rpcRecord(value, "objective criterion", "objective success criterion")
+  return { id: r.str("id"), description: r.str("description") }
 }
 
 function fromRpcVerificationPolicy(value: JsonValue): ObjectiveVerificationPolicy {
-  const policy = expectRecord(value, "objective verification policy")
-  return {
-    requirements: expectArray(
-      policy.requirements,
-      "objective verification requirements"
-    ).map(fromRpcVerificationRequirement)
-  }
+  const r = rpcRecord(value, "objective verification", "objective verification policy")
+  return { requirements: r.arr("requirements", fromRpcVerificationRequirement) }
 }
 
-function fromRpcVerificationRequirement(
-  value: JsonValue
-): ObjectiveVerificationRequirement {
-  const requirement = expectRecord(value, "objective verification requirement")
+function fromRpcVerificationRequirement(value: JsonValue): ObjectiveVerificationRequirement {
+  const r = rpcRecord(value, "objective requirement", "objective verification requirement")
   return {
-    id: expectString(requirement.id, "objective requirement.id"),
-    criterionIds: stringArray(
-      requirement.criterionIds,
-      "objective requirement.criterionIds"
-    ),
-    verifierKind: expectEnum(
-      requirement.verifierKind,
-      "objective requirement.verifierKind",
-      VERIFIER_KINDS
-    ),
-    verifierRef: expectString(
-      requirement.verifierRef,
-      "objective requirement.verifierRef"
-    )
+    id: r.str("id"),
+    criterionIds: r.strs("criterionIds"),
+    verifierKind: r.oneOf("verifierKind", "objective requirement.verifierKind", VERIFIER_KINDS),
+    verifierRef: r.str("verifierRef")
   }
 }
 
 function fromRpcStopPolicy(value: JsonValue): ObjectiveStopPolicy {
-  const policy = expectRecord(value, "objective stop policy")
+  const r = rpcRecord(value, "objective stop", "objective stop policy")
   return withOptionalFields(
     {
-      maxAttempts: expectNumber(policy.maxAttempts, "objective stop maxAttempts"),
-      maxConsecutiveBlockedAttempts: expectNumber(
-        policy.maxConsecutiveBlockedAttempts,
-        "objective stop maxConsecutiveBlockedAttempts"
-      )
+      maxAttempts: r.num("maxAttempts"),
+      maxConsecutiveBlockedAttempts: r.num("maxConsecutiveBlockedAttempts")
     },
-    {
-      deadlineAt: optionalNumber(policy.deadlineAt, "objective stop deadlineAt"),
-      budget:
-        policy.budget === null || policy.budget === undefined
-          ? undefined
-          : fromRpcObjectiveBudget(policy.budget)
-    }
+    { deadlineAt: r.optNum("deadlineAt"), budget: r.optField("budget", fromRpcObjectiveBudget) }
   )
 }
 
 function fromRpcObjectiveBudget(value: JsonValue): BudgetLimit {
-  const budget = expectRecord(value, "objective budget")
+  const r = rpcRecord(value, "objective budget")
   return withOptionalFields(
     {},
     {
-      tokens: optionalNumber(budget.tokens, "objective budget.tokens"),
-      costMicros: optionalNumber(budget.costMicros, "objective budget.costMicros"),
-      wallTimeMs: optionalNumber(
-        budget.wallTimeMs,
-        "objective budget.wallTimeMs"
-      ),
-      toolCalls: optionalNumber(budget.toolCalls, "objective budget.toolCalls")
+      tokens: r.optNum("tokens"),
+      costMicros: r.optNum("costMicros"),
+      wallTimeMs: r.optNum("wallTimeMs"),
+      toolCalls: r.optNum("toolCalls")
     }
   )
 }
 
 function fromRpcObjectiveReason(value: JsonValue): ObjectiveStateReason {
-  const reason = expectRecord(value, "objective reason")
+  const r = rpcRecord(value, "objective reason")
   return withOptionalFields(
-    {
-      code: expectEnum(
-        reason.code,
-        "objective reason.code",
-        OBJECTIVE_REASON_CODES
-      )
-    },
-    { detail: optionalString(reason.detail, "objective reason.detail") }
+    { code: r.oneOf("code", "objective reason.code", OBJECTIVE_REASON_CODES) },
+    { detail: r.optStr("detail") }
   )
 }
 
-function fromRpcVerificationEvidence(
-  value: JsonValue
-): ObjectiveVerificationEvidence {
-  const evidence = expectRecord(value, "objective verification evidence")
+function fromRpcVerificationEvidence(value: JsonValue): ObjectiveVerificationEvidence {
+  const r = rpcRecord(value, "objective verification evidence")
   return {
-    kind: expectEnum(
-      evidence.kind,
-      "objective verification evidence.kind",
-      EVIDENCE_KINDS
-    ),
-    referenceId: expectString(
-      evidence.referenceId,
-      "objective verification evidence.referenceId"
-    ),
-    digest: expectString(
-      evidence.digest,
-      "objective verification evidence.digest"
-    )
+    kind: r.oneOf("kind", "objective verification evidence.kind", EVIDENCE_KINDS),
+    referenceId: r.str("referenceId"),
+    digest: r.str("digest")
   }
-}
-
-function expectRecord(value: JsonValue, name: string): Record<string, JsonValue> {
-  if (!isRecord(value)) {
-    throw new Error(`${name} must be an object`)
-  }
-  return value
-}
-
-function stringArray(value: JsonValue | undefined, name: string): string[] {
-  return expectArray(value, name).map((item, index) =>
-    expectString(item, `${name}.${String(index)}`)
-  )
-}
-
-function expectEnum<const T extends string>(
-  value: unknown,
-  name: string,
-  allowed: readonly T[]
-): T {
-  const parsed = expectString(value, name)
-  if (!allowed.includes(parsed as T)) {
-    throw new Error(`invalid ${name}: ${parsed}`)
-  }
-  return parsed as T
 }

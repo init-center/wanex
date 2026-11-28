@@ -12,12 +12,10 @@ import type {
 } from "@wanex/protocol"
 import {
   expectArray,
-  expectJsonField,
   expectNumber,
   expectString,
   isRecord,
-  optionalNumber,
-  optionalString,
+  rpcRecord,
   withOptionalFields
 } from "./codec-helpers.js"
 import {
@@ -36,164 +34,125 @@ import {
   readExecutionEnvironmentBinding
 } from "./codec-execution-environment.js"
 
+const TURN_STATES = [
+  "queued",
+  "running",
+  "waiting",
+  "cancel_requested",
+  "succeeded",
+  "failed",
+  "cancelled",
+  "interrupted",
+  "recovery_required"
+] as const satisfies readonly SessionTurnRecord["state"][]
+const ATTEMPT_STATES = [
+  "running",
+  "suspended",
+  "succeeded",
+  "failed",
+  "cancelled",
+  "interrupted",
+  "recovery_required"
+] as const satisfies readonly SessionAttemptRecord["state"][]
+const TURN_CANCEL_STATUSES = [
+  "cancelled",
+  "cancel_requested",
+  "already_terminal",
+  "missing"
+] as const
+
 export function fromRpcSessionTurnRecord(value: JsonValue): SessionTurnRecord {
-  if (!isRecord(value)) {
-    throw new Error("session turn must be an object")
-  }
-  const executionBinding = readExecutionBinding(value.execution_binding)
-  const persistedDigest = expectString(
-    value.execution_binding_digest,
-    "turn.execution_binding_digest"
-  )
-  if (executionBinding.digest !== persistedDigest) {
+  const r = rpcRecord(value, "turn", "session turn")
+  const executionBinding = readExecutionBinding(r.raw.execution_binding)
+  if (executionBinding.digest !== r.str("execution_binding_digest")) {
     throw new Error("turn execution binding digest does not match")
   }
   return withOptionalFields(
     {
-      id: expectString(value.id, "turn.id"),
-      sessionId: expectString(value.session_id, "turn.session_id"),
-      primaryInputId: expectString(
-        value.primary_input_id,
-        "turn.primary_input_id"
-      ),
-      jobId: expectString(value.job_id, "turn.job_id"),
-      state: expectTurnState(value.state),
+      id: r.str("id"),
+      sessionId: r.str("session_id"),
+      primaryInputId: r.str("primary_input_id"),
+      jobId: r.str("job_id"),
+      state: r.oneOf("state", "session turn state", TURN_STATES),
       executionBinding,
-      maxSteps: expectNumber(value.max_steps, "turn.max_steps"),
-      createdAt: expectNumber(value.created_at, "turn.created_at"),
-      updatedAt: expectNumber(value.updated_at, "turn.updated_at")
+      maxSteps: r.num("max_steps"),
+      createdAt: r.num("created_at"),
+      updatedAt: r.num("updated_at")
     },
     {
-      currentAttemptId: optionalString(
-        value.current_attempt_id,
-        "turn.current_attempt_id"
-      ),
-      regeneratesTurnId: optionalString(
-        value.regenerates_turn_id,
-        "turn.regenerates_turn_id"
-      ),
-      cancelRequestedAt: optionalNumber(
-        value.cancel_requested_at,
-        "turn.cancel_requested_at"
-      ),
-      cancelReason: optionalString(value.cancel_reason, "turn.cancel_reason"),
-      result: value.result ?? undefined,
-      error: value.error ?? undefined,
-      finishedAt: optionalNumber(value.finished_at, "turn.finished_at")
+      currentAttemptId: r.optStr("current_attempt_id"),
+      regeneratesTurnId: r.optStr("regenerates_turn_id"),
+      cancelRequestedAt: r.optNum("cancel_requested_at"),
+      cancelReason: r.optStr("cancel_reason"),
+      result: r.optJson("result"),
+      error: r.optJson("error"),
+      finishedAt: r.optNum("finished_at")
     }
   )
 }
 
-export function fromRpcSessionAttemptRecord(
-  value: JsonValue
-): SessionAttemptRecord {
-  if (!isRecord(value)) {
-    throw new Error("session attempt must be an object")
-  }
+export function fromRpcSessionAttemptRecord(value: JsonValue): SessionAttemptRecord {
+  const r = rpcRecord(value, "attempt", "session attempt")
   return withOptionalFields(
     {
-      id: expectString(value.id, "attempt.id"),
-      sessionId: expectString(value.session_id, "attempt.session_id"),
-      turnId: expectString(value.turn_id, "attempt.turn_id"),
-      inputId: expectString(value.input_id, "attempt.input_id"),
-      jobId: expectString(value.job_id, "attempt.job_id"),
-      attemptNumber: expectNumber(
-        value.attempt_number,
-        "attempt.attempt_number"
-      ),
-      workerId: expectString(value.worker_id, "attempt.worker_id"),
-      leaseToken: expectString(value.lease_token, "attempt.lease_token"),
-      state: expectAttemptState(value.state),
-      startedAt: expectNumber(value.started_at, "attempt.started_at"),
-      updatedAt: expectNumber(value.updated_at, "attempt.updated_at")
+      id: r.str("id"),
+      sessionId: r.str("session_id"),
+      turnId: r.str("turn_id"),
+      inputId: r.str("input_id"),
+      jobId: r.str("job_id"),
+      attemptNumber: r.num("attempt_number"),
+      workerId: r.str("worker_id"),
+      leaseToken: r.str("lease_token"),
+      state: r.oneOf("state", "session attempt state", ATTEMPT_STATES),
+      startedAt: r.num("started_at"),
+      updatedAt: r.num("updated_at")
     },
-    {
-      error: value.error ?? undefined,
-      finishedAt: optionalNumber(value.finished_at, "attempt.finished_at")
-    }
+    { error: r.optJson("error"), finishedAt: r.optNum("finished_at") }
   )
 }
 
 export function fromRpcStartSessionTurnAttemptReceipt(
   value: JsonValue
 ): StartSessionTurnAttemptReceipt {
-  if (!isRecord(value)) {
-    throw new Error("start session turn attempt receipt must be an object")
-  }
+  const r = rpcRecord(value, "start session turn attempt receipt")
   return {
-    turn: fromRpcSessionTurnRecord(expectJsonField(value, "turn", "started turn")),
-    attempt: fromRpcSessionAttemptRecord(
-      expectJsonField(value, "attempt", "started attempt")
-    ),
-    inputMessage: fromRpcSessionMessageRecord(
-      expectJsonField(value, "input_message", "promoted input message")
-    )
+    turn: r.field("turn", fromRpcSessionTurnRecord, "started turn"),
+    attempt: r.field("attempt", fromRpcSessionAttemptRecord, "started attempt"),
+    inputMessage: r.field("input_message", fromRpcSessionMessageRecord, "promoted input message")
   }
 }
 
-export function fromRpcSettleSessionTurnReceipt(
-  value: JsonValue
-): SettleSessionTurnReceipt {
-  if (!isRecord(value)) {
-    throw new Error("settle session turn receipt must be an object")
-  }
+export function fromRpcSettleSessionTurnReceipt(value: JsonValue): SettleSessionTurnReceipt {
+  const r = rpcRecord(value, "settle session turn receipt")
   return withOptionalFields(
     {
-      turn: fromRpcSessionTurnRecord(expectJsonField(value, "turn", "settled turn")),
-      attempt: fromRpcSessionAttemptRecord(
-        expectJsonField(value, "attempt", "settled attempt")
-      ),
-      job: fromRpcSchedulerJobRecord(expectJsonField(value, "job", "settled job"))
+      turn: r.field("turn", fromRpcSessionTurnRecord, "settled turn"),
+      attempt: r.field("attempt", fromRpcSessionAttemptRecord, "settled attempt"),
+      job: r.field("job", fromRpcSchedulerJobRecord, "settled job")
     },
-    {
-      assistantMessage:
-        value.assistant_message === null || value.assistant_message === undefined
-          ? undefined
-          : fromRpcSessionMessageRecord(value.assistant_message)
-    }
+    { assistantMessage: r.optField("assistant_message", fromRpcSessionMessageRecord) }
   )
 }
 
 export function fromRpcRequestSessionTurnCancelReceipt(
   value: JsonValue
 ): RequestSessionTurnCancelReceipt {
-  if (!isRecord(value)) {
-    throw new Error("session turn cancel receipt must be an object")
-  }
-  const status = expectString(value.status, "turn_cancel.status")
-  if (
-    status !== "cancelled" &&
-    status !== "cancel_requested" &&
-    status !== "already_terminal" &&
-    status !== "missing"
-  ) {
-    throw new Error(`invalid session turn cancel status: ${status}`)
-  }
-  const cascadeJobIds = expectArray(
-    value.cascade_job_ids,
-    "turn_cancel.cascade_job_ids"
-  )
+  const r = rpcRecord(value, "turn_cancel", "session turn cancel receipt")
   return withOptionalFields(
     {
-      status,
-      cascadeJobIds: cascadeJobIds.map((jobId) =>
-        expectString(jobId, "turn_cancel.cascade_job_ids[]")
-      )
+      status: r.oneOf("status", "session turn cancel status", TURN_CANCEL_STATUSES),
+      cascadeJobIds: r.strs("cascade_job_ids")
     },
     {
-      turn:
-        value.turn === null || value.turn === undefined
-          ? undefined
-          : fromRpcSessionTurnRecord(value.turn),
-      job:
-        value.job === null || value.job === undefined
-          ? undefined
-          : fromRpcSchedulerJobRecord(value.job)
+      turn: r.optField("turn", fromRpcSessionTurnRecord),
+      job: r.optField("job", fromRpcSchedulerJobRecord)
     }
   ) as RequestSessionTurnCancelReceipt
 }
 
-function readAdmissionConditions(value: JsonValue | undefined): SessionTurnExecutionBinding["admissionConditions"] {
+function readAdmissionConditions(
+  value: JsonValue | undefined
+): SessionTurnExecutionBinding["admissionConditions"] {
   if (value === undefined) return undefined
   if (!Array.isArray(value) || value.length === 0 || value.length > 16) {
     throw new Error("execution_binding.admissionConditions must contain 1 to 16 entries")
@@ -204,8 +163,13 @@ function readAdmissionConditions(value: JsonValue | undefined): SessionTurnExecu
     requireExactKeys(item, ["key", "expectedRevision", "expectedValueDigest"], "admission condition")
     const key = expectString(item.key, "admission condition.key")
     const revision = item.expectedRevision
-    if (Buffer.byteLength(key) === 0 || Buffer.byteLength(key) > 512 || keys.has(key) ||
-      (revision !== null && (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision <= 0))) {
+    if (
+      Buffer.byteLength(key) === 0 ||
+      Buffer.byteLength(key) > 512 ||
+      keys.has(key) ||
+      (revision !== null &&
+        (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision <= 0))
+    ) {
       throw new Error("admission condition key or revision is invalid")
     }
     keys.add(key)
@@ -213,8 +177,10 @@ function readAdmissionConditions(value: JsonValue | undefined): SessionTurnExecu
       throw new Error("absent admission condition must have a null value digest")
     }
     return {
-      key, expectedRevision: revision,
-      expectedValueDigest: revision === null ? null : expectSha256(item.expectedValueDigest, "admission condition digest")
+      key,
+      expectedRevision: revision,
+      expectedValueDigest:
+        revision === null ? null : expectSha256(item.expectedValueDigest, "admission condition digest")
     }
   })
 }
@@ -252,16 +218,11 @@ export function readExecutionBinding(value: JsonValue | undefined): SessionTurnE
     !modelEndpoint.model.inputModalities.includes("text") ||
     !modelEndpoint.model.outputModalities.includes("text")
   ) {
-    throw new Error(
-      "execution_binding.modelEndpoint must support text conversation"
-    )
+    throw new Error("execution_binding.modelEndpoint must support text conversation")
   }
   const capabilityRoutes = readCapabilityRoutes(value.capabilityRoutes)
   const completion = readCompletionBinding(value.completion)
-  const resources = readResourceInputEvidenceList(
-    value.resources,
-    "execution_binding.resources"
-  )
+  const resources = readResourceInputEvidenceList(value.resources, "execution_binding.resources")
   const recovery = readRecoveryBinding(value.recovery)
   const digest = expectSha256(value.digest, "execution_binding.digest")
   const binding = withOptionalFields(
@@ -290,10 +251,7 @@ export function readExecutionBinding(value: JsonValue | undefined): SessionTurnE
       applicationScope:
         value.applicationScope === undefined
           ? undefined
-          : readApplicationScopeBinding(
-              value.applicationScope,
-              "execution_binding.applicationScope"
-            )
+          : readApplicationScopeBinding(value.applicationScope, "execution_binding.applicationScope")
     }
   ) as SessionTurnExecutionBinding
   const { digest: _digest, ...unsigned } = binding
@@ -319,11 +277,7 @@ function readContextEvidence(
     ],
     "execution_binding.contextEvidence"
   )
-  const revision = expectNumber(
-    value.revision,
-    "execution_binding.contextEvidence.revision"
-  )
-  if (revision !== 1) {
+  if (expectNumber(value.revision, "execution_binding.contextEvidence.revision") !== 1) {
     throw new Error("execution_binding.contextEvidence.revision must be 1")
   }
   return withOptionalFields(
@@ -333,10 +287,7 @@ function readContextEvidence(
         value.instructions,
         "execution_binding.contextEvidence.instructions"
       ),
-      skills: readContextSourceEvidence(
-        value.skills,
-        "execution_binding.contextEvidence.skills"
-      )
+      skills: readContextSourceEvidence(value.skills, "execution_binding.contextEvidence.skills")
     }
   )
 }
@@ -359,11 +310,7 @@ function readContextSourceEvidence(
   if (sourceCount > 4096) {
     throw new Error(`${label}.sourceCount exceeds 4096 entries`)
   }
-  return {
-    state,
-    sourceCount,
-    digest: expectSha256(value.digest, `${label}.digest`)
-  }
+  return { state, sourceCount, digest: expectSha256(value.digest, `${label}.digest`) }
 }
 
 function readCompletionBinding(
@@ -372,32 +319,26 @@ function readCompletionBinding(
   if (!isRecord(value)) {
     throw new Error("execution_binding.completion must be an object")
   }
-  requireExactKeys(value, value.maxOutputTokens === undefined ? [] : ["maxOutputTokens"], "execution_binding.completion")
+  requireExactKeys(
+    value,
+    value.maxOutputTokens === undefined ? [] : ["maxOutputTokens"],
+    "execution_binding.completion"
+  )
   if (value.maxOutputTokens === undefined) return {}
   const maxOutputTokens = expectNumber(
     value.maxOutputTokens,
     "execution_binding.completion.maxOutputTokens"
   )
   if (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0) {
-    throw new Error(
-      "execution_binding.completion.maxOutputTokens must be a positive safe integer"
-    )
+    throw new Error("execution_binding.completion.maxOutputTokens must be a positive safe integer")
   }
   return { maxOutputTokens }
 }
 
 function readRecoveryBinding(value: JsonValue | undefined): SessionTurnRecoveryBinding {
-  if (!isRecord(value)) {
-    throw new Error("execution_binding.recovery must be an object")
-  }
-  const providerMaxAttempts = expectNumber(
-    value.providerMaxAttempts,
-    "binding.recovery.providerMaxAttempts"
-  )
-  const idempotentToolMaxAttempts = expectNumber(
-    value.idempotentToolMaxAttempts,
-    "binding.recovery.idempotentToolMaxAttempts"
-  )
+  const r = rpcRecord(value, "binding.recovery", "execution_binding.recovery")
+  const providerMaxAttempts = r.num("providerMaxAttempts")
+  const idempotentToolMaxAttempts = r.num("idempotentToolMaxAttempts")
   if (
     !Number.isSafeInteger(providerMaxAttempts) ||
     providerMaxAttempts <= 0 ||
@@ -420,28 +361,20 @@ function readCapabilityRoutes(
   let previousKey: string | undefined
   return entries.map((entry, index) => {
     const label = `execution_binding.capabilityRoutes.${index}`
-    if (!isRecord(entry)) {
-      throw new Error(`${label} must be an object`)
-    }
-    requireExactKeys(
-      entry,
-      ["requirement", "source", "modelEndpoint"],
-      label
-    )
-    const requirement = readModelCapabilityRequirement(
-      entry.requirement,
-      `${label}.requirement`
-    )
+    if (!isRecord(entry)) throw new Error(`${label} must be an object`)
+    requireExactKeys(entry, ["requirement", "source", "modelEndpoint"], label)
+    const requirement = readModelCapabilityRequirement(entry.requirement, `${label}.requirement`)
     // The only `conversation` route is the auxiliary image-understanding
     // endpoint (text and image in, text out); the System Service enforces the same shape.
     if (
       requirement.operation === "conversation" &&
-      JSON.stringify(requirement) !== JSON.stringify({
-        operation: "conversation",
-        inputModalities: ["text", "image"],
-        outputModalities: ["text"],
-        features: []
-      })
+      JSON.stringify(requirement) !==
+        JSON.stringify({
+          operation: "conversation",
+          inputModalities: ["text", "image"],
+          outputModalities: ["text"],
+          features: []
+        })
     ) {
       throw new Error(`${label}.requirement.operation must not be conversation`)
     }
@@ -467,54 +400,40 @@ function readCapabilityRoutes(
   })
 }
 
-function expectTurnState(value: JsonValue | undefined): SessionTurnRecord["state"] {
-  const state = expectString(value, "turn.state")
-  if (
-    state !== "queued" &&
-    state !== "running" &&
-    state !== "waiting" &&
-    state !== "cancel_requested" &&
-    state !== "succeeded" &&
-    state !== "failed" &&
-    state !== "cancelled" &&
-    state !== "interrupted" &&
-    state !== "recovery_required"
-  ) {
-    throw new Error(`invalid session turn state: ${state}`)
-  }
-  return state
-}
-
-function expectAttemptState(
+function readWorkspaceRoots(
   value: JsonValue | undefined
-): SessionAttemptRecord["state"] {
-  const state = expectString(value, "attempt.state")
-  if (
-    state !== "running" &&
-    state !== "suspended" &&
-    state !== "succeeded" &&
-    state !== "failed" &&
-    state !== "cancelled" &&
-    state !== "interrupted" &&
-    state !== "recovery_required"
-  ) {
-    throw new Error(`invalid session attempt state: ${state}`)
-  }
-  return state
-}
-
-function readWorkspaceRoots(value: JsonValue | undefined): SessionTurnExecutionBinding["workspaceRoots"] {
+): SessionTurnExecutionBinding["workspaceRoots"] {
   if (value === undefined) return undefined
   if (!Array.isArray(value) || value.length > 32) throw new Error("invalid workspace roots")
   const ids = new Set<string>()
-  return value.map(item => {
+  return value.map((item) => {
     if (!isRecord(item) || !isRecord(item.rootIdentity)) throw new Error("invalid workspace root")
     requireExactKeys(item, ["workspaceId", "rootIdentity"], "workspace root")
-    requireExactKeys(item.rootIdentity, ["hostId", "generationKey", "rootId", "device", "inode"], "workspace root identity")
-    const text = (v: JsonValue | undefined) => { const text = expectString(v, "workspace root identity"); if (!text || text.length > 1024 || /[\u0000-\u001f]/u.test(text)) throw new Error("invalid workspace root identity"); return text }
-    const workspaceId = text(item.workspaceId), root = item.rootIdentity
+    requireExactKeys(
+      item.rootIdentity,
+      ["hostId", "generationKey", "rootId", "device", "inode"],
+      "workspace root identity"
+    )
+    const text = (v: JsonValue | undefined) => {
+      const valueText = expectString(v, "workspace root identity")
+      if (!valueText || valueText.length > 1024 || /[\u0000-\u001f]/u.test(valueText)) {
+        throw new Error("invalid workspace root identity")
+      }
+      return valueText
+    }
+    const workspaceId = text(item.workspaceId)
+    const root = item.rootIdentity
     if (ids.has(workspaceId)) throw new Error("duplicate workspace root")
     ids.add(workspaceId)
-    return { workspaceId, rootIdentity: { hostId: text(root.hostId), generationKey: text(root.generationKey), rootId: text(root.rootId), device: text(root.device), inode: text(root.inode) } }
+    return {
+      workspaceId,
+      rootIdentity: {
+        hostId: text(root.hostId),
+        generationKey: text(root.generationKey),
+        rootId: text(root.rootId),
+        device: text(root.device),
+        inode: text(root.inode)
+      }
+    }
   })
 }

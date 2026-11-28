@@ -5,17 +5,8 @@ import {
   WANEX_PROTOCOL_VERSION
 } from "@wanex/protocol"
 
-import {
-  expectNumber,
-  expectString,
-  fromRpcScope,
-  isRecord,
-  toRpcJsonValue
-} from "./codec-helpers.js"
-import type {
-  QueryEventsWire,
-  RuntimeEventInputWire
-} from "./generated/storage-rpc.js"
+import { fromRpcScope, rpcRecord, toRpcJsonValue } from "./codec-helpers.js"
+import type { QueryEventsWire, RuntimeEventInputWire } from "./generated/storage-rpc.js"
 
 export function toRpcEvent(event: RuntimeEvent): RuntimeEventInputWire {
   return {
@@ -37,23 +28,32 @@ export function toRpcEvent(event: RuntimeEvent): RuntimeEventInputWire {
 }
 
 export function fromRpcEvent(value: JsonValue): RuntimeEvent {
-  if (!isRecord(value)) {
-    throw new Error("event must be an object")
-  }
+  const r = rpcRecord(value, "event")
   return {
-    id: expectString(value.id, "event.id"),
+    id: r.str("id"),
     protocolVersion: WANEX_PROTOCOL_VERSION,
-    type: expectString(value.event_type, "event.event_type"),
-    scope: fromRpcScope(value.scope),
-    payload: (value.payload ?? null) as JsonValue,
-    occurredAt: expectNumber(value.occurred_at, "event.occurred_at")
+    type: r.str("event_type"),
+    scope: fromRpcScope(r.raw.scope),
+    payload: r.raw.payload ?? null,
+    occurredAt: r.num("occurred_at")
   }
 }
 
 export function toRpcQueryEvents(query: QueryEventsInput): QueryEventsWire {
-  if (query.sourceMessageIds !== undefined && (query.scope?.sessionId === undefined || query.sourceMessageIds.length === 0 || query.sourceMessageIds.length > 200 || new Set(query.sourceMessageIds).size !== query.sourceMessageIds.length)) throw new Error("event source filter requires a Session and 1 to 200 unique message IDs")
+  if (
+    query.sourceMessageIds !== undefined &&
+    (query.scope?.sessionId === undefined ||
+      query.sourceMessageIds.length === 0 ||
+      query.sourceMessageIds.length > 200 ||
+      new Set(query.sourceMessageIds).size !== query.sourceMessageIds.length)
+  ) {
+    throw new Error("event source filter requires a Session and 1 to 200 unique message IDs")
+  }
   return {
-    source_message_ids: query.sourceMessageIds === undefined ? null : [...query.sourceMessageIds] as [string, ...string[]],
+    source_message_ids:
+      query.sourceMessageIds === undefined
+        ? null
+        : ([...query.sourceMessageIds] as [string, ...string[]]),
     event_type: query.type ?? null,
     session_id: query.scope?.sessionId ?? null,
     plan_proposal_id: query.scope?.planProposalId ?? null,

@@ -1,25 +1,21 @@
-import {
-  type CancelJobRequest,
-  type ClaimJobRequest,
-  type CompleteJobRequest,
-  type EnqueueJobRequest,
-  type FailJobRequest,
-  type GetJobRequest,
-  type HeartbeatJobRequest,
-  type JsonValue,
-  type ListJobsRequest,
-  type SchedulerJobRecord
+import type {
+  CancelJobRequest,
+  ClaimJobRequest,
+  CompleteJobRequest,
+  EnqueueJobRequest,
+  FailJobRequest,
+  GetJobRequest,
+  HeartbeatJobRequest,
+  JsonValue,
+  ListJobsRequest,
+  SchedulerJobRecord
 } from "@wanex/protocol"
 
 import {
-  expectNumber,
   expectRetryPolicy,
   expectSchedulerJobKind,
   expectSchedulerJobState,
-  expectString,
-  isRecord,
-  optionalNumber,
-  optionalString,
+  rpcRecord,
   toRpcJsonValue,
   withOptionalFields
 } from "./codec-helpers.js"
@@ -68,9 +64,7 @@ export function toRpcClaimJobRequest(request: ClaimJobRequest): ClaimJobWire {
   }
 }
 
-export function toRpcHeartbeatJobRequest(
-  request: HeartbeatJobRequest
-): HeartbeatJobWire {
+export function toRpcHeartbeatJobRequest(request: HeartbeatJobRequest): HeartbeatJobWire {
   return {
     job_id: request.jobId,
     worker_id: request.workerId,
@@ -79,9 +73,7 @@ export function toRpcHeartbeatJobRequest(
   }
 }
 
-export function toRpcCompleteJobRequest(
-  request: CompleteJobRequest
-): CompleteJobWire {
+export function toRpcCompleteJobRequest(request: CompleteJobRequest): CompleteJobWire {
   return {
     job_id: request.jobId,
     worker_id: request.workerId,
@@ -100,16 +92,11 @@ export function toRpcFailJobRequest(request: FailJobRequest): FailJobWire {
 }
 
 export function toRpcCancelJobRequest(request: CancelJobRequest): CancelJobWire {
-  return {
-    job_id: request.jobId,
-    reason: request.reason
-  }
+  return { job_id: request.jobId, reason: request.reason }
 }
 
 export function toRpcGetJobRequest(request: GetJobRequest): GetJobWire {
-  return {
-    job_id: request.jobId
-  }
+  return { job_id: request.jobId }
 }
 
 export function toRpcListJobsRequest(request: ListJobsRequest): ListJobsWire {
@@ -120,43 +107,35 @@ export function toRpcListJobsRequest(request: ListJobsRequest): ListJobsWire {
   }
 }
 
-export function fromRpcSchedulerJobRecord(
-  value: JsonValue
-): SchedulerJobRecord {
-  if (!isRecord(value)) {
-    throw new Error("scheduler job must be an object")
-  }
-  const record = {
-    id: expectString(value.id, "job.id"),
-    kind: expectSchedulerJobKind(value.kind),
-    queue: expectString(value.queue, "job.queue"),
-    state: expectSchedulerJobState(value.state),
-    principalId: expectString(value.principal_id, "job.principal_id"),
-    payload: (value.payload ?? null) as JsonValue,
-    scheduledAt: expectNumber(value.scheduled_at, "job.scheduled_at"),
-    priority: expectNumber(value.priority, "job.priority"),
-    attempt: expectNumber(value.attempt, "job.attempt"),
-    maxAttempts: expectNumber(value.max_attempts, "job.max_attempts"),
-    retryPolicy: expectRetryPolicy(value.retry_policy, "job.retry_policy"),
-    createdAt: expectNumber(value.created_at, "job.created_at"),
-    updatedAt: expectNumber(value.updated_at, "job.updated_at")
-  }
-  return withOptionalFields(record, {
-    notBefore: optionalNumber(value.not_before, "job.not_before"),
-    concurrencyKey: optionalString(
-      value.concurrency_key,
-      "job.concurrency_key"
-    ),
-    idempotencyKey: optionalString(value.idempotency_key, "job.idempotency_key"),
-    budgetGrantId: optionalString(value.budget_grant_id, "job.budget_grant_id"),
-    leaseOwner: optionalString(value.lease_owner, "job.lease_owner"),
-    leaseToken: optionalString(value.lease_token, "job.lease_token"),
-    leaseExpiresAt: optionalNumber(
-      value.lease_expires_at,
-      "job.lease_expires_at"
-    ),
-    result: value.result ?? undefined,
-    lastError: value.last_error ?? undefined,
-    finishedAt: optionalNumber(value.finished_at, "job.finished_at")
-  })
+export function fromRpcSchedulerJobRecord(value: JsonValue): SchedulerJobRecord {
+  const r = rpcRecord(value, "job", "scheduler job")
+  return withOptionalFields(
+    {
+      id: r.str("id"),
+      kind: expectSchedulerJobKind(r.raw.kind),
+      queue: r.str("queue"),
+      state: expectSchedulerJobState(r.raw.state),
+      principalId: r.str("principal_id"),
+      payload: r.raw.payload ?? null,
+      scheduledAt: r.num("scheduled_at"),
+      priority: r.num("priority"),
+      attempt: r.num("attempt"),
+      maxAttempts: r.num("max_attempts"),
+      retryPolicy: expectRetryPolicy(r.raw.retry_policy, "job.retry_policy"),
+      createdAt: r.num("created_at"),
+      updatedAt: r.num("updated_at")
+    },
+    {
+      notBefore: r.optNum("not_before"),
+      concurrencyKey: r.optStr("concurrency_key"),
+      idempotencyKey: r.optStr("idempotency_key"),
+      budgetGrantId: r.optStr("budget_grant_id"),
+      leaseOwner: r.optStr("lease_owner"),
+      leaseToken: r.optStr("lease_token"),
+      leaseExpiresAt: r.optNum("lease_expires_at"),
+      result: r.optJson("result"),
+      lastError: r.optJson("last_error"),
+      finishedAt: r.optNum("finished_at")
+    }
+  )
 }

@@ -2,6 +2,7 @@ import type {
   SurfaceAdapter
 } from "@wanex/assistant"
 import {
+  createInProcessSurfaceClientTransport,
   createMessageSurfaceClientTransport,
   createSurfaceClient,
   createSurfaceHostEndpoint,
@@ -18,11 +19,15 @@ export interface HostSurfaceClientOptions {
 export function createHostSurfaceClient(
   options: HostSurfaceClientOptions
 ): SurfaceClient {
+  if (options.observeRequest === undefined) {
+    return createSurfaceClient(createInProcessSurfaceClientTransport(options.surface))
+  }
+  const observeRequest = options.observeRequest
   const endpoint = createSurfaceHostEndpoint({
     surface: options.surface,
     observeRequest(request) {
       if (isSurfaceTransportRequest(request)) {
-        options.observeRequest?.(request)
+        observeRequest(request)
       }
     }
   })

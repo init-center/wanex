@@ -1,24 +1,24 @@
-import {
-  type ActivatePluginInstallRequest,
-  type GetPluginActionExecutionAdmissionRequest,
-  type GetPluginInstallRequest,
-  type GetPluginManifestRequest,
-  type JsonValue,
-  type ListPluginInstallsRequest,
-  type ListPluginManifestsRequest,
-  type PluginActionSubmission,
-  type PluginActionExecutionAdmission,
-  type PluginInstallActivation,
-  type PluginInstallRecord,
-  type PluginManifestRecord,
-  type PutPluginInstallRequest,
-  type PutPluginManifestRequest,
-  type SubmitPluginActionRequest,
-  type UpdatePluginInstallStateRequest,
-  type UpdatePluginManifestStateRequest
+import type {
+  ActivatePluginInstallRequest,
+  GetPluginActionExecutionAdmissionRequest,
+  GetPluginInstallRequest,
+  GetPluginManifestRequest,
+  JsonValue,
+  ListPluginInstallsRequest,
+  ListPluginManifestsRequest,
+  PluginActionSubmission,
+  PluginActionExecutionAdmission,
+  PluginInstallActivation,
+  PluginInstallRecord,
+  PluginManifestRecord,
+  PutPluginInstallRequest,
+  PutPluginManifestRequest,
+  SubmitPluginActionRequest,
+  UpdatePluginInstallStateRequest,
+  UpdatePluginManifestStateRequest
 } from "@wanex/protocol"
 
-import { toRpcJsonValue } from "./codec-common.js"
+import { rpcRecord, toRpcJsonValue, withOptionalFields } from "./codec-helpers.js"
 import type {
   ActivatePluginInstallWire,
   GetPluginActionExecutionAdmissionWire,
@@ -32,16 +32,6 @@ import type {
   UpdatePluginInstallStateWire,
   UpdatePluginManifestStateWire
 } from "./generated/storage-rpc.js"
-
-import {
-  expectJsonField,
-  expectNumber,
-  expectString,
-  isRecord,
-  optionalNumber,
-  optionalString,
-  withOptionalFields
-} from "./codec-helpers.js"
 import {
   expectPluginCapabilities,
   expectPluginInstallState,
@@ -67,10 +57,7 @@ export function toRpcPutPluginManifestRequest(
 export function toRpcGetPluginManifestRequest(
   request: GetPluginManifestRequest
 ): GetPluginManifestWire {
-  return {
-    plugin_id: request.pluginId,
-    version: request.version ?? null
-  }
+  return { plugin_id: request.pluginId, version: request.version ?? null }
 }
 
 export function toRpcListPluginManifestsRequest(
@@ -110,10 +97,7 @@ export function toRpcActivatePluginInstallRequest(
 export function toRpcGetPluginInstallRequest(
   request: GetPluginInstallRequest
 ): GetPluginInstallWire {
-  return {
-    plugin_id: request.pluginId,
-    version: request.version ?? null
-  }
+  return { plugin_id: request.pluginId, version: request.version ?? null }
 }
 
 export function toRpcListPluginInstallsRequest(
@@ -129,11 +113,7 @@ export function toRpcListPluginInstallsRequest(
 export function toRpcUpdatePluginManifestStateRequest(
   request: UpdatePluginManifestStateRequest
 ): UpdatePluginManifestStateWire {
-  return {
-    plugin_id: request.pluginId,
-    version: request.version,
-    state: request.state
-  }
+  return { plugin_id: request.pluginId, version: request.version, state: request.state }
 }
 
 export function toRpcUpdatePluginInstallStateRequest(
@@ -185,110 +165,75 @@ export function toRpcGetPluginActionExecutionAdmissionRequest(
   }
 }
 
-export function fromRpcPluginManifestRecord(
-  value: JsonValue
-): PluginManifestRecord {
-  if (!isRecord(value)) {
-    throw new Error("plugin manifest must be an object")
-  }
+export function fromRpcPluginManifestRecord(value: JsonValue): PluginManifestRecord {
+  const r = rpcRecord(value, "plugin_manifest", "plugin manifest")
   return withOptionalFields(
     {
-      id: expectString(value.id, "plugin_manifest.id"),
-      pluginId: expectString(value.plugin_id, "plugin_manifest.plugin_id"),
-      version: expectString(value.version, "plugin_manifest.version"),
-      capabilities: expectPluginCapabilities(value.capabilities),
-      state: expectPluginManifestState(value.state),
-      createdAt: expectNumber(value.created_at, "plugin_manifest.created_at"),
-      updatedAt: expectNumber(value.updated_at, "plugin_manifest.updated_at")
+      id: r.str("id"),
+      pluginId: r.str("plugin_id"),
+      version: r.str("version"),
+      capabilities: expectPluginCapabilities(r.raw.capabilities),
+      state: expectPluginManifestState(r.raw.state),
+      createdAt: r.num("created_at"),
+      updatedAt: r.num("updated_at")
     },
     {
-      name: optionalString(value.name, "plugin_manifest.name"),
-      entry: value.entry ?? undefined,
-      metadata: value.metadata ?? undefined,
-      disabledAt: optionalNumber(value.disabled_at, "plugin_manifest.disabled_at")
+      name: r.optStr("name"),
+      entry: r.optJson("entry"),
+      metadata: r.optJson("metadata"),
+      disabledAt: r.optNum("disabled_at")
     }
   )
 }
 
 export function fromRpcPluginInstallRecord(value: JsonValue): PluginInstallRecord {
-  if (!isRecord(value)) {
-    throw new Error("plugin install must be an object")
-  }
+  const r = rpcRecord(value, "plugin_install", "plugin install")
   return withOptionalFields(
     {
-      id: expectString(value.id, "plugin_install.id"),
-      pluginId: expectString(value.plugin_id, "plugin_install.plugin_id"),
-      version: expectString(value.version, "plugin_install.version"),
-      state: expectPluginInstallState(value.state),
-      layout: expectJsonField(value, "layout", "plugin_install.layout"),
-      trust: expectJsonField(value, "trust", "plugin_install.trust"),
-      installRootDir: expectString(
-        value.install_root_dir,
-        "plugin_install.install_root_dir"
-      ),
-      installedAt: expectNumber(value.installed_at, "plugin_install.installed_at"),
-      updatedAt: expectNumber(value.updated_at, "plugin_install.updated_at")
+      id: r.str("id"),
+      pluginId: r.str("plugin_id"),
+      version: r.str("version"),
+      state: expectPluginInstallState(r.raw.state),
+      layout: r.json("layout"),
+      trust: r.json("trust"),
+      installRootDir: r.str("install_root_dir"),
+      installedAt: r.num("installed_at"),
+      updatedAt: r.num("updated_at")
     },
     {
-      metadata: value.metadata ?? undefined,
-      disabledAt: optionalNumber(value.disabled_at, "plugin_install.disabled_at"),
-      removedAt: optionalNumber(value.removed_at, "plugin_install.removed_at")
+      metadata: r.optJson("metadata"),
+      disabledAt: r.optNum("disabled_at"),
+      removedAt: r.optNum("removed_at")
     }
   )
 }
 
-export function fromRpcPluginInstallActivation(
-  value: JsonValue
-): PluginInstallActivation {
-  if (!isRecord(value)) {
-    throw new Error("plugin install activation must be an object")
-  }
+export function fromRpcPluginInstallActivation(value: JsonValue): PluginInstallActivation {
+  const r = rpcRecord(value, "plugin_install_activation", "plugin install activation")
   return {
-    manifest: fromRpcPluginManifestRecord(
-      expectJsonField(value, "manifest", "plugin_install_activation.manifest")
-    ),
-    install: fromRpcPluginInstallRecord(
-      expectJsonField(value, "install", "plugin_install_activation.install")
-    )
+    manifest: r.field("manifest", fromRpcPluginManifestRecord),
+    install: r.field("install", fromRpcPluginInstallRecord)
   }
 }
 
-export function fromRpcPluginActionSubmission(
-  value: JsonValue
-): PluginActionSubmission {
-  if (!isRecord(value)) {
-    throw new Error("plugin action submission must be an object")
-  }
+export function fromRpcPluginActionSubmission(value: JsonValue): PluginActionSubmission {
+  const r = rpcRecord(value, "plugin_action", "plugin action submission")
   return {
-    manifest: fromRpcPluginManifestRecord(
-      expectJsonField(value, "manifest", "plugin_action.manifest")
-    ),
-    job: fromRpcSchedulerJobRecord(
-      expectJsonField(value, "job", "plugin_action.job")
-    )
+    manifest: r.field("manifest", fromRpcPluginManifestRecord),
+    job: r.field("job", fromRpcSchedulerJobRecord)
   }
 }
 
 export function fromRpcPluginActionExecutionAdmission(
   value: JsonValue
 ): PluginActionExecutionAdmission {
-  if (!isRecord(value)) {
-    throw new Error("plugin action execution admission must be an object")
-  }
+  const r = rpcRecord(
+    value,
+    "plugin_action_execution_admission",
+    "plugin action execution admission"
+  )
   return {
-    manifest: fromRpcPluginManifestRecord(
-      expectJsonField(
-        value,
-        "manifest",
-        "plugin_action_execution_admission.manifest"
-      )
-    ),
-    install: fromRpcPluginInstallRecord(
-      expectJsonField(
-        value,
-        "install",
-        "plugin_action_execution_admission.install"
-      )
-    )
+    manifest: r.field("manifest", fromRpcPluginManifestRecord),
+    install: r.field("install", fromRpcPluginInstallRecord)
   }
 }

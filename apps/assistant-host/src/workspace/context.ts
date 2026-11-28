@@ -106,5 +106,5 @@ export async function scopedWorkspaceReadContext(entry: RootContext, cwd: string
     skills: contextual.skills.sources.map(({ name, description, hash, bodyHash }) => ({ name, description, hash, bodyHash }))
   }
   if (Buffer.byteLength(JSON.stringify(context)) > 65_536) throw new Error("workspace scoped context exceeds 64 KiB; narrow the selected context")
-  return JSON.parse(JSON.stringify(context)) as import("@wanex/protocol").JsonValue
+  return context as import("@wanex/protocol").JsonValue
 }

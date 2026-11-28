@@ -1,4 +1,4 @@
-import type { MessagePart, PlanProposalRecord } from "@wanex/protocol";
+import { canonicalJson, type MessagePart, type PlanProposalRecord } from "@wanex/protocol";
 import type { CoreStore } from "@wanex/storage";
 import type { PlanStore } from "@wanex/storage/plan";
 import { conversationPlanContent } from "./conversation-content.js";
@@ -59,18 +59,13 @@ export async function captureConversationPlan(storage: CoreStore & PlanStore, se
       analysisInputDigest: invocation.requestDigest, planningRequest: input.content },
     generation: { endpointId: endpoint.endpointId, endpointDigest: endpoint.endpointDigest,
       protocolId: endpoint.protocol.id, providerId: endpoint.connection.providerId, modelId: endpoint.model.id,
-      generatedAt: invocation.finishedAt, outputDigest: digest(JSON.parse(JSON.stringify(output))), output },
+      generatedAt: invocation.finishedAt, outputDigest: digest(output), output },
     idempotencyKey: `conversation-plan:${turnId}`,
   });
 }
 
 function digest(value: unknown): string {
-  function canonical(item: unknown): string {
-    if (Array.isArray(item)) return `[${item.map(canonical).join(",")}]`;
-    if (item !== null && typeof item === "object") return `{${Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, entry]) => `${JSON.stringify(key)}:${canonical(entry)}`).join(",")}}`;
-    return JSON.stringify(item);
-  }
-  return createHash("sha256").update(canonical(value)).digest("hex");
+  return createHash("sha256").update(canonicalJson(value)).digest("hex");
 }
 
 export function conversationPlanId(sessionId: string, turnId: string): string {

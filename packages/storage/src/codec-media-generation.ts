@@ -32,25 +32,8 @@ import type {
   MediaGenerationSubmitWire,
   MediaGenerationSuspendWire
 } from "./generated/storage-rpc.js"
-import {
-  assertArray,
-  expectNumber,
-  expectString,
-  isRecord,
-  optionalNumber,
-  optionalString,
-  toRpcJsonValue,
-  withOptionalFields
-} from "./codec-helpers.js"
+import { expectRecord, rpcRecord, toRpcJsonValue, withOptionalFields } from "./codec-helpers.js"
 import { fromRpcSchedulerJobRecord } from "./codec-scheduler.js"
-import {
-  fromRpcSessionAttemptRecord,
-  fromRpcSessionTurnRecord
-} from "./codec-session-turn-records.js"
-import {
-  fromRpcToolExecutionAttemptRecord,
-  fromRpcToolExecutionRecord
-} from "./codec-tools.js"
 import {
   assertModelSupportsRequirement,
   digestJson,
@@ -59,6 +42,29 @@ import {
   readResourceInputEvidenceList,
   requireExactKeys
 } from "./codec-model-evidence.js"
+
+const MEDIA_SUSPEND_ACTIONS = ["suspended", "cancel"] as const
+const MEDIA_STATES = [
+  "queued",
+  "submitting",
+  "polling",
+  "materializing",
+  "cancel_requested",
+  "succeeded",
+  "failed",
+  "cancelled",
+  "recovery_required"
+] as const satisfies readonly MediaGenerationOperationState[]
+const MEDIA_OPERATIONS = [
+  "image.generate",
+  "video.generate",
+  "audio.synthesize"
+] as const satisfies readonly MediaGenerationOperation[]
+const MEDIA_OUTPUT_MODALITIES = [
+  "image",
+  "audio",
+  "video"
+] as const satisfies readonly MediaGenerationOutputModality[]
 
 export function toRpcSubmitMediaGenerationOperationRequest(
   request: SubmitMediaGenerationOperationRequest
@@ -177,188 +183,131 @@ export function toRpcListMediaGenerationOperationsRequest(
 export function fromRpcMediaGenerationOperationSubmission(
   value: JsonValue
 ): MediaGenerationOperationSubmission {
-  const record = expectRecord(value, "media generation submission")
+  const r = rpcRecord(value, "media generation submission")
   return {
-    operation: fromRpcMediaGenerationOperation(record.operation ?? null),
-    job: fromRpcSchedulerJobRecord(record.job ?? null)
+    operation: fromRpcMediaGenerationOperation(r.raw.operation ?? null),
+    job: fromRpcSchedulerJobRecord(r.raw.job ?? null)
   }
 }
 
-export function fromRpcMediaGenerationBeginReceipt(
-  value: JsonValue
-): MediaGenerationBeginReceipt {
-  const record = expectRecord(value, "media generation begin receipt")
+export function fromRpcMediaGenerationBeginReceipt(value: JsonValue): MediaGenerationBeginReceipt {
+  const r = rpcRecord(value, "media generation begin receipt")
   return {
-    operation: fromRpcMediaGenerationOperation(record.operation ?? null),
-    job: fromRpcSchedulerJobRecord(record.job ?? null),
-    action: expectString(record.action, "media generation action") as MediaGenerationBeginReceipt["action"]
+    operation: fromRpcMediaGenerationOperation(r.raw.operation ?? null),
+    job: fromRpcSchedulerJobRecord(r.raw.job ?? null),
+    action: r.str("action") as MediaGenerationBeginReceipt["action"]
   }
 }
 
 export function fromRpcMediaGenerationSuspendReceipt(
   value: JsonValue
 ): MediaGenerationSuspendReceipt {
-  const record = expectRecord(value, "media generation suspend receipt")
-  const action = expectString(record.action, "media generation suspend action")
-  if (action !== "suspended" && action !== "cancel") {
-    throw new Error(`invalid media generation suspend action: ${action}`)
-  }
+  const r = rpcRecord(value, "media generation suspend receipt")
   return {
-    operation: fromRpcMediaGenerationOperation(record.operation ?? null),
-    job: fromRpcSchedulerJobRecord(record.job ?? null),
-    action
+    operation: fromRpcMediaGenerationOperation(r.raw.operation ?? null),
+    job: fromRpcSchedulerJobRecord(r.raw.job ?? null),
+    action: r.oneOf("action", "media generation suspend action", MEDIA_SUSPEND_ACTIONS)
   }
 }
 
-export function fromRpcMediaGenerationOperation(
-  value: JsonValue
-): MediaGenerationOperationRecord {
-  const record = expectRecord(value, "media generation operation")
-  assertArray(record.output_references, "media generation output_references")
-  assertArray(record.output_resource_ids, "media generation output_resource_ids")
-  const base = {
-    id: expectString(record.id, "media generation.id"),
-    jobId: expectString(record.job_id, "media generation.job_id"),
-    principalId: expectString(record.principal_id, "media generation.principal_id"),
-    idempotencyKey: expectString(record.idempotency_key, "media generation.idempotency_key"),
-    state: expectMediaGenerationState(record.state ?? null),
-    binding: expectBinding(record.binding ?? null),
-    dispatchAttempt: expectNumber(record.dispatch_attempt, "media generation.dispatch_attempt"),
-    pollCount: expectNumber(record.poll_count, "media generation.poll_count"),
-    consecutivePollFailures: expectNumber(
-      record.consecutive_poll_failures,
-      "media generation.consecutive_poll_failures"
-    ),
-    outputReferences: record.output_references.map((item) => expectOutputReference(item)),
-    outputResourceIds: record.output_resource_ids.map((item) => expectString(item, "media generation.output_resource_ids[]")),
-    createdAt: expectNumber(record.created_at, "media generation.created_at"),
-    updatedAt: expectNumber(record.updated_at, "media generation.updated_at")
-  }
-  return withOptionalFields(base, {
-    conversation:
-      record.conversation === null || record.conversation === undefined
-        ? undefined
-        : expectConversationRelation(record.conversation),
-    externalOperationId: optionalString(record.external_operation_id, "media generation.external_operation_id"),
-    providerCheckpoint: record.provider_checkpoint ?? undefined,
-    nextPollAt: optionalNumber(record.next_poll_at, "media generation.next_poll_at"),
-    lastPollError: record.last_poll_error ?? undefined,
-    progress: record.progress ?? undefined,
-    error: record.error ?? undefined,
-    cancelRequestedAt: optionalNumber(record.cancel_requested_at, "media generation.cancel_requested_at"),
-    cancelReason: optionalString(record.cancel_reason, "media generation.cancel_reason"),
-    finishedAt: optionalNumber(record.finished_at, "media generation.finished_at")
-  })
+export function fromRpcMediaGenerationOperation(value: JsonValue): MediaGenerationOperationRecord {
+  const r = rpcRecord(value, "media generation", "media generation operation")
+  return withOptionalFields(
+    {
+      id: r.str("id"),
+      jobId: r.str("job_id"),
+      principalId: r.str("principal_id"),
+      idempotencyKey: r.str("idempotency_key"),
+      state: r.oneOf("state", "media generation state", MEDIA_STATES),
+      binding: expectBinding(r.raw.binding ?? null),
+      dispatchAttempt: r.num("dispatch_attempt"),
+      pollCount: r.num("poll_count"),
+      consecutivePollFailures: r.num("consecutive_poll_failures"),
+      outputReferences: r.arr("output_references", expectOutputReference),
+      outputResourceIds: r.strs("output_resource_ids"),
+      createdAt: r.num("created_at"),
+      updatedAt: r.num("updated_at")
+    },
+    {
+      conversation: r.optField("conversation", expectConversationRelation),
+      externalOperationId: r.optStr("external_operation_id"),
+      providerCheckpoint: r.optJson("provider_checkpoint"),
+      nextPollAt: r.optNum("next_poll_at"),
+      lastPollError: r.optJson("last_poll_error"),
+      progress: r.optJson("progress"),
+      error: r.optJson("error"),
+      cancelRequestedAt: r.optNum("cancel_requested_at"),
+      cancelReason: r.optStr("cancel_reason"),
+      finishedAt: r.optNum("finished_at")
+    }
+  )
 }
 
 function expectConversationRelation(value: JsonValue) {
-  const record = expectRecord(value, "media generation.conversation")
+  const r = rpcRecord(value, "media generation.conversation")
   requireExactKeys(
-    record,
-    [
-      "session_id",
-      "turn_id",
-      "source_message_id",
-      "tool_execution_id",
-      "tool_call_id"
-    ],
+    r.raw,
+    ["session_id", "turn_id", "source_message_id", "tool_execution_id", "tool_call_id"],
     "media generation.conversation"
   )
   return {
-    sessionId: expectString(record.session_id, "media generation.conversation.session_id"),
-    turnId: expectString(record.turn_id, "media generation.conversation.turn_id"),
-    sourceMessageId: expectString(
-      record.source_message_id,
-      "media generation.conversation.source_message_id"
-    ),
-    toolExecutionId: expectString(
-      record.tool_execution_id,
-      "media generation.conversation.tool_execution_id"
-    ),
-    toolCallId: expectString(
-      record.tool_call_id,
-      "media generation.conversation.tool_call_id"
-    )
+    sessionId: r.str("session_id"),
+    turnId: r.str("turn_id"),
+    sourceMessageId: r.str("source_message_id"),
+    toolExecutionId: r.str("tool_execution_id"),
+    toolCallId: r.str("tool_call_id")
   }
 }
 
-function expectRecord(value: JsonValue, label: string): Record<string, JsonValue> {
-  if (!isRecord(value)) throw new Error(`${label} must be an object`)
-  return value
-}
-
 function expectBinding(value: JsonValue): MediaGenerationOperationBinding {
-  const record = expectRecord(value, "media generation.binding")
+  const r = rpcRecord(value, "media generation.binding")
   requireExactKeys(
-    record,
-    [
-      "endpointId",
-      "endpointDigest",
-      "connection",
-      "protocol",
-      "model",
-      "request",
-      "requestDigest"
-    ],
+    r.raw,
+    ["endpointId", "endpointDigest", "connection", "protocol", "model", "request", "requestDigest"],
     "media generation.binding"
   )
   const modelEndpoint = readModelEndpointExecutionBinding(
     {
-      endpointId: record.endpointId!,
-      endpointDigest: record.endpointDigest!,
-      connection: record.connection!,
-      protocol: record.protocol!,
-      model: record.model!
+      endpointId: r.raw.endpointId!,
+      endpointDigest: r.raw.endpointDigest!,
+      connection: r.raw.connection!,
+      protocol: r.raw.protocol!,
+      model: r.raw.model!
     },
     "media generation.binding.modelEndpoint"
   )
-  const requestRecord = expectRecord(
-    record.request ?? null,
-    "media generation.binding.request"
-  )
+  const req = rpcRecord(r.raw.request ?? null, "media generation.binding.request")
   requireExactKeys(
-    requestRecord,
+    req.raw,
     ["operation", "prompt", "outputModality", "inputResources", "options"],
     "media generation.binding.request"
   )
-  const operation = expectMediaGenerationOperation(requestRecord.operation)
+  const operation = req.oneOf("operation", "media generation operation", MEDIA_OPERATIONS)
   if (operation === "image.generate") {
-    validateModelOptionValues(modelEndpoint.model.generationOptions, requestRecord.options!)
+    validateModelOptionValues(modelEndpoint.model.generationOptions, req.raw.options!)
   }
-  const outputModality = expectMediaGenerationOutputModality(
-    requestRecord.outputModality
+  const outputModality = req.oneOf(
+    "outputModality",
+    "media generation output modality",
+    MEDIA_OUTPUT_MODALITIES
   )
-  const prompt = expectString(
-    requestRecord.prompt,
-    "media generation.binding.request.prompt"
-  )
+  const prompt = req.str("prompt")
   if (prompt.trim().length === 0) {
     throw new Error("media generation.binding.request.prompt must not be empty")
   }
   assertOperationOutput(operation, outputModality)
   const inputResources = readResourceInputEvidenceList(
-    requestRecord.inputResources,
+    req.raw.inputResources,
     "media generation.binding.request.inputResources"
   )
-  const inputModalities = [
-    "text" as const,
-    ...new Set(inputResources.map(resourceInputModality))
-  ]
+  const inputModalities = ["text" as const, ...new Set(inputResources.map(resourceInputModality))]
   assertModelSupportsRequirement(
     modelEndpoint.model,
-    {
-      operation,
-      inputModalities,
-      outputModalities: [outputModality],
-      features: []
-    },
+    { operation, inputModalities, outputModalities: [outputModality], features: [] },
     "media generation.binding.modelEndpoint"
   )
   const maxInputResources = modelEndpoint.model.limits?.maxInputResources
-  if (
-    maxInputResources !== undefined &&
-    inputResources.length > maxInputResources
-  ) {
+  if (maxInputResources !== undefined && inputResources.length > maxInputResources) {
     throw new Error("media generation input resources exceed model limit")
   }
   const request = {
@@ -366,62 +315,20 @@ function expectBinding(value: JsonValue): MediaGenerationOperationBinding {
     prompt,
     outputModality,
     inputResources,
-    options: requestRecord.options!
+    options: req.raw.options!
   }
-  const requestDigest = expectSha256(
-    record.requestDigest,
-    "media generation.binding.requestDigest"
-  )
+  const requestDigest = expectSha256(r.raw.requestDigest, "media generation.binding.requestDigest")
   if (digestJson(request) !== requestDigest) {
     throw new Error("media generation.binding.requestDigest does not match its content")
   }
-  return {
-    ...modelEndpoint,
-    request,
-    requestDigest
-  }
+  return { ...modelEndpoint, request, requestDigest }
 }
 
 function expectOutputReference(value: JsonValue): MediaGenerationOutputReferenceRecord {
-  return expectRecord(value, "media generation.output_reference") as unknown as MediaGenerationOutputReferenceRecord
-}
-
-function expectMediaGenerationState(value: JsonValue): MediaGenerationOperationState {
-  const state = expectString(value, "media generation.state") as MediaGenerationOperationState
-  if (!["queued", "submitting", "polling", "materializing", "cancel_requested", "succeeded", "failed", "cancelled", "recovery_required"].includes(state)) {
-    throw new Error(`invalid media generation state: ${state}`)
-  }
-  return state
-}
-
-function expectMediaGenerationOperation(
-  value: JsonValue | undefined
-): MediaGenerationOperation {
-  const operation = expectString(
+  return expectRecord(
     value,
-    "media generation.binding.request.operation"
-  )
-  if (
-    operation !== "image.generate" &&
-    operation !== "video.generate" &&
-    operation !== "audio.synthesize"
-  ) {
-    throw new Error(`invalid media generation operation: ${operation}`)
-  }
-  return operation
-}
-
-function expectMediaGenerationOutputModality(
-  value: JsonValue | undefined
-): MediaGenerationOutputModality {
-  const modality = expectString(
-    value,
-    "media generation.binding.request.outputModality"
-  )
-  if (modality !== "image" && modality !== "audio" && modality !== "video") {
-    throw new Error(`invalid media generation output modality: ${modality}`)
-  }
-  return modality
+    "media generation.output_reference"
+  ) as unknown as MediaGenerationOutputReferenceRecord
 }
 
 function assertOperationOutput(
@@ -450,10 +357,7 @@ function resourceInputModality(resource: {
   if (resource.mediaType?.startsWith("image/")) return "image"
   if (resource.mediaType?.startsWith("audio/")) return "audio"
   if (resource.mediaType?.startsWith("video/")) return "video"
-  if (
-    resource.mediaType === "application/pdf" ||
-    resource.mediaType?.startsWith("text/")
-  ) {
+  if (resource.mediaType === "application/pdf" || resource.mediaType?.startsWith("text/")) {
     return "document"
   }
   throw new Error("media generation input resource has no supported modality")

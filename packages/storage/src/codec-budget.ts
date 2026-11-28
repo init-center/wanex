@@ -1,11 +1,11 @@
-import {
-  type BudgetGrantRecord,
-  type BudgetScopeRecord,
-  type CommitBudgetRequest,
-  type JsonValue,
-  type RecordBudgetUsageRequest,
-  type RecordBudgetUsageReceipt,
-  type ReserveBudgetRequest
+import type {
+  BudgetGrantRecord,
+  BudgetScopeRecord,
+  CommitBudgetRequest,
+  JsonValue,
+  RecordBudgetUsageRequest,
+  RecordBudgetUsageReceipt,
+  ReserveBudgetRequest
 } from "@wanex/protocol"
 
 import {
@@ -15,9 +15,8 @@ import {
   expectBudgetScopeKind,
   expectBudgetScopeState,
   expectBudgetWindowKind,
-  expectNumber,
-  expectString,
   isRecord,
+  rpcRecord,
   withOptionalFields
 } from "./codec-helpers.js"
 import type {
@@ -26,9 +25,7 @@ import type {
   ReserveBudgetWire
 } from "./generated/storage-rpc.js"
 
-export function toRpcReserveBudgetRequest(
-  request: ReserveBudgetRequest
-): ReserveBudgetWire {
+export function toRpcReserveBudgetRequest(request: ReserveBudgetRequest): ReserveBudgetWire {
   return {
     scope: {
       kind: request.scope.kind,
@@ -44,12 +41,8 @@ export function toRpcReserveBudgetRequest(
   }
 }
 
-export function toRpcCommitBudgetRequest(
-  request: CommitBudgetRequest
-): CommitBudgetWire {
-  return {
-    grant_id: request.grantId
-  }
+export function toRpcCommitBudgetRequest(request: CommitBudgetRequest): CommitBudgetWire {
+  return { grant_id: request.grantId }
 }
 
 export function toRpcRecordBudgetUsageRequest(
@@ -64,72 +57,59 @@ export function toRpcRecordBudgetUsageRequest(
   }
 }
 
-export function fromRpcRecordBudgetUsageReceipt(
-  value: JsonValue
-): RecordBudgetUsageReceipt {
+export function fromRpcRecordBudgetUsageReceipt(value: JsonValue): RecordBudgetUsageReceipt {
   if (!isRecord(value) || !isRecord(value.entry)) {
     throw new Error("budget usage receipt must contain an entry")
   }
+  const e = rpcRecord(value.entry, "budget_usage_entry")
   return {
     entry: {
-      id: expectString(value.entry.id, "budget_usage_entry.id"),
-      grantId: expectString(value.entry.grant_id, "budget_usage_entry.grant_id"),
-      usage: expectBudgetAmount(value.entry.usage, "budget_usage_entry.usage"),
-      source: expectString(value.entry.source, "budget_usage_entry.source"),
-      sourceId: expectString(value.entry.source_id, "budget_usage_entry.source_id"),
-      idempotencyKey: expectString(
-        value.entry.idempotency_key,
-        "budget_usage_entry.idempotency_key"
-      ),
-      createdAt: expectNumber(value.entry.created_at, "budget_usage_entry.created_at")
+      id: e.str("id"),
+      grantId: e.str("grant_id"),
+      usage: expectBudgetAmount(e.raw.usage, "budget_usage_entry.usage"),
+      source: e.str("source"),
+      sourceId: e.str("source_id"),
+      idempotencyKey: e.str("idempotency_key"),
+      createdAt: e.num("created_at")
     },
     created: value.created === true
   }
 }
 
 export function fromRpcBudgetScopeRecord(value: JsonValue): BudgetScopeRecord {
-  if (!isRecord(value)) {
-    throw new Error("budget scope must be an object")
-  }
+  const r = rpcRecord(value, "budget_scope", "budget scope")
   return {
-    id: expectString(value.id, "budget_scope.id"),
-    kind: expectBudgetScopeKind(value.kind),
-    ownerId: expectString(value.owner_id, "budget_scope.owner_id"),
-    limit: expectBudgetAmount(value.limit, "budget_scope.limit"),
-    usage: expectBudgetAmount(value.usage, "budget_scope.usage"),
-    windowKind: expectBudgetWindowKind(value.window_kind),
-    state: expectBudgetScopeState(value.state),
-    createdAt: expectNumber(value.created_at, "budget_scope.created_at"),
-    updatedAt: expectNumber(value.updated_at, "budget_scope.updated_at")
+    id: r.str("id"),
+    kind: expectBudgetScopeKind(r.raw.kind),
+    ownerId: r.str("owner_id"),
+    limit: expectBudgetAmount(r.raw.limit, "budget_scope.limit"),
+    usage: expectBudgetAmount(r.raw.usage, "budget_scope.usage"),
+    windowKind: expectBudgetWindowKind(r.raw.window_kind),
+    state: expectBudgetScopeState(r.raw.state),
+    createdAt: r.num("created_at"),
+    updatedAt: r.num("updated_at")
   }
 }
 
 export function fromRpcBudgetGrantRecord(value: JsonValue): BudgetGrantRecord {
-  if (!isRecord(value)) {
-    throw new Error("budget grant must be an object")
-  }
-  const record = {
-    id: expectString(value.id, "budget_grant.id"),
-    scopeId: expectString(value.scope_id, "budget_grant.scope_id"),
-    principalId: expectString(value.principal_id, "budget_grant.principal_id"),
-    reason: expectString(value.reason, "budget_grant.reason"),
-    requested: expectBudgetAmount(value.requested, "budget_grant.requested"),
-    state: expectBudgetGrantState(value.state),
-    idempotencyKey: expectString(
-      value.idempotency_key,
-      "budget_grant.idempotency_key"
-    ),
-    createdAt: expectNumber(value.created_at, "budget_grant.created_at"),
-    updatedAt: expectNumber(value.updated_at, "budget_grant.updated_at")
-  }
-  return withOptionalFields(record, {
-    committed:
-      value.committed === null || value.committed === undefined
-        ? undefined
-        : expectBudgetAmount(value.committed, "budget_grant.committed"),
-    expiresAt:
-      value.expires_at === null || value.expires_at === undefined
-        ? undefined
-        : expectNumber(value.expires_at, "budget_grant.expires_at")
-  })
+  const r = rpcRecord(value, "budget_grant", "budget grant")
+  return withOptionalFields(
+    {
+      id: r.str("id"),
+      scopeId: r.str("scope_id"),
+      principalId: r.str("principal_id"),
+      reason: r.str("reason"),
+      requested: expectBudgetAmount(r.raw.requested, "budget_grant.requested"),
+      state: expectBudgetGrantState(r.raw.state),
+      idempotencyKey: r.str("idempotency_key"),
+      createdAt: r.num("created_at"),
+      updatedAt: r.num("updated_at")
+    },
+    {
+      committed: r.optField("committed", (amount) =>
+        expectBudgetAmount(amount, "budget_grant.committed")
+      ),
+      expiresAt: r.optNum("expires_at")
+    }
+  )
 }

@@ -1,43 +1,39 @@
-import {
-  type AdmitTeamMessageRequest,
-  type FailTeamDeliveryMaterializationReceipt,
-  type FailTeamDeliveryMaterializationRequest,
-  type JsonValue,
-  type ListTeamConversationsRequest,
-  type ListTeamDeliveriesRequest,
-  type ListTeamMessagesRequest,
-  type ListTeamParticipantsRequest,
-  type ListTeamRoutingDecisionsRequest,
-  type MaterializeTeamDeliveryReceipt,
-  type MaterializeTeamDeliveryRequest,
-  type ProjectTeamDeliveryOutcomeReceipt,
-  type ProjectTeamDeliveryOutcomeRequest,
-  type PutTeamConversationRequest,
-  type PutTeamParticipantRequest,
-  type RouteTeamMessageReceipt,
-  type RouteTeamMessageRequest,
-  type SetTeamConversationLeadRequest,
-  type TeamConversationRecord,
-  type TeamDeliveryRecord,
-  type TeamDeliveryMaterializationContext,
-  type TeamMessageRecord,
-  type TeamParticipantRecord,
-  type TeamRoutingDecisionRecord,
-  type TeamTarget,
-  type UpdateTeamConversationStateRequest,
-  type UpdateTeamParticipantStateRequest
+import type {
+  AdmitTeamMessageRequest,
+  FailTeamDeliveryMaterializationReceipt,
+  FailTeamDeliveryMaterializationRequest,
+  JsonValue,
+  ListTeamConversationsRequest,
+  ListTeamDeliveriesRequest,
+  ListTeamMessagesRequest,
+  ListTeamParticipantsRequest,
+  ListTeamRoutingDecisionsRequest,
+  MaterializeTeamDeliveryReceipt,
+  MaterializeTeamDeliveryRequest,
+  ProjectTeamDeliveryOutcomeReceipt,
+  ProjectTeamDeliveryOutcomeRequest,
+  PutTeamConversationRequest,
+  PutTeamParticipantRequest,
+  RouteTeamMessageReceipt,
+  RouteTeamMessageRequest,
+  SetTeamConversationLeadRequest,
+  TeamConversationRecord,
+  TeamDeliveryRecord,
+  TeamDeliveryMaterializationContext,
+  TeamMessageRecord,
+  TeamParticipantRecord,
+  TeamRoutingDecisionRecord,
+  TeamTarget,
+  UpdateTeamConversationStateRequest,
+  UpdateTeamParticipantStateRequest
 } from "@wanex/protocol"
 
 import {
-  assertArray,
-  expectBoolean,
-  expectNumber,
-  expectString,
-  isRecord,
   messagePartsFromJson,
   messagePartsToJson,
-  optionalNumber,
-  optionalString,
+  rpcRecord,
+  toRpcJsonValue,
+  toRpcJsonValueFromUnknown,
   withOptionalFields
 } from "./codec-helpers.js"
 import {
@@ -52,7 +48,6 @@ import {
   expectTeamParticipantState,
   expectTeamRoutingOutcome
 } from "./codec-team-enums.js"
-import { toRpcJsonValue, toRpcJsonValueFromUnknown } from "./codec-common.js"
 import { fromRpcSchedulerJobRecord } from "./codec-scheduler.js"
 import { expectSessionInputOrigin } from "./codec-session-values.js"
 import { fromRpcSubmitSessionTurnReceipt } from "./codec-session-input-records.js"
@@ -105,10 +100,7 @@ export function toRpcListTeamConversationsRequest(
 export function toRpcUpdateTeamConversationStateRequest(
   request: UpdateTeamConversationStateRequest
 ): UpdateTeamConversationStateWire {
-  return {
-    conversation_id: request.conversationId,
-    state: request.state
-  }
+  return { conversation_id: request.conversationId, state: request.state }
 }
 
 export function toRpcSetTeamConversationLeadRequest(
@@ -140,19 +132,13 @@ export function toRpcPutTeamParticipantRequest(
 export function toRpcListTeamParticipantsRequest(
   request: ListTeamParticipantsRequest
 ): ListTeamParticipantsWire {
-  return {
-    conversation_id: request.conversationId,
-    state: request.state ?? null
-  }
+  return { conversation_id: request.conversationId, state: request.state ?? null }
 }
 
 export function toRpcUpdateTeamParticipantStateRequest(
   request: UpdateTeamParticipantStateRequest
 ): UpdateTeamParticipantStateWire {
-  return {
-    participant_id: request.participantId,
-    state: request.state
-  }
+  return { participant_id: request.participantId, state: request.state }
 }
 
 export function toRpcAdmitTeamMessageRequest(
@@ -266,194 +252,137 @@ export function toRpcProjectTeamDeliveryOutcomeRequest(
   }
 }
 
-export function fromRpcTeamConversationRecord(
-  value: JsonValue
-): TeamConversationRecord {
-  if (!isRecord(value)) throw new Error("team conversation must be an object")
+export function fromRpcTeamConversationRecord(value: JsonValue): TeamConversationRecord {
+  const r = rpcRecord(value, "team_conversation", "team conversation")
   return withOptionalFields(
     {
-      id: expectString(value.id, "team_conversation.id"),
-      principalId: expectString(value.principal_id, "team_conversation.principal_id"),
-      mode: expectTeamConversationMode(value.mode),
-      state: expectTeamConversationState(value.state),
-      createdAt: expectNumber(value.created_at, "team_conversation.created_at"),
-      updatedAt: expectNumber(value.updated_at, "team_conversation.updated_at")
+      id: r.str("id"),
+      principalId: r.str("principal_id"),
+      mode: expectTeamConversationMode(r.raw.mode),
+      state: expectTeamConversationState(r.raw.state),
+      createdAt: r.num("created_at"),
+      updatedAt: r.num("updated_at")
     },
     {
-      title: optionalString(value.title, "team_conversation.title"),
-      leadParticipantId: optionalString(
-        value.lead_participant_id,
-        "team_conversation.lead_participant_id"
-      ),
-      metadata: value.metadata ?? undefined,
-      closedAt: optionalNumber(value.closed_at, "team_conversation.closed_at")
+      title: r.optStr("title"),
+      leadParticipantId: r.optStr("lead_participant_id"),
+      metadata: r.optJson("metadata"),
+      closedAt: r.optNum("closed_at")
     }
   )
 }
 
-export function fromRpcTeamParticipantRecord(
-  value: JsonValue
-): TeamParticipantRecord {
-  if (!isRecord(value)) throw new Error("team participant must be an object")
+export function fromRpcTeamParticipantRecord(value: JsonValue): TeamParticipantRecord {
+  const r = rpcRecord(value, "team_participant", "team participant")
   return withOptionalFields(
     {
-      id: expectString(value.id, "team_participant.id"),
-      conversationId: expectString(value.conversation_id, "team_participant.conversation_id"),
-      principalId: expectString(value.principal_id, "team_participant.principal_id"),
-      kind: expectTeamParticipantKind(value.kind),
-      state: expectTeamParticipantState(value.state),
-      createdAt: expectNumber(value.created_at, "team_participant.created_at"),
-      updatedAt: expectNumber(value.updated_at, "team_participant.updated_at")
+      id: r.str("id"),
+      conversationId: r.str("conversation_id"),
+      principalId: r.str("principal_id"),
+      kind: expectTeamParticipantKind(r.raw.kind),
+      state: expectTeamParticipantState(r.raw.state),
+      createdAt: r.num("created_at"),
+      updatedAt: r.num("updated_at")
     },
     {
-      displayName: optionalString(value.display_name, "team_participant.display_name"),
-      role: optionalString(value.role, "team_participant.role"),
-      agentSessionId: optionalString(
-        value.agent_session_id,
-        "team_participant.agent_session_id"
-      ),
-      metadata: value.metadata ?? undefined
+      displayName: r.optStr("display_name"),
+      role: r.optStr("role"),
+      agentSessionId: r.optStr("agent_session_id"),
+      metadata: r.optJson("metadata")
     }
   )
 }
 
 export function fromRpcTeamMessageRecord(value: JsonValue): TeamMessageRecord {
-  if (!isRecord(value)) throw new Error("team message must be an object")
-  assertArray(value.targets, "team message targets")
+  const r = rpcRecord(value, "team_message", "team message")
   return withOptionalFields(
     {
-      id: expectString(value.id, "team_message.id"),
-      conversationId: expectString(value.conversation_id, "team_message.conversation_id"),
-      authorParticipantId: expectString(
-        value.author_participant_id,
-        "team_message.author_participant_id"
-      ),
-      kind: expectTeamMessageKind(value.kind),
-      state: expectTeamMessageState(value.state),
-      targets: value.targets.map(fromRpcTeamTarget),
-      content: messagePartsFromJson(value.content),
-      idempotencyKey: expectString(value.idempotency_key, "team_message.idempotency_key"),
-      revision: expectNumber(value.revision, "team_message.revision"),
-      createdAt: expectNumber(value.created_at, "team_message.created_at"),
-      updatedAt: expectNumber(value.updated_at, "team_message.updated_at")
+      id: r.str("id"),
+      conversationId: r.str("conversation_id"),
+      authorParticipantId: r.str("author_participant_id"),
+      kind: expectTeamMessageKind(r.raw.kind),
+      state: expectTeamMessageState(r.raw.state),
+      targets: r.arr("targets", fromRpcTeamTarget),
+      content: messagePartsFromJson(r.raw.content),
+      idempotencyKey: r.str("idempotency_key"),
+      revision: r.num("revision"),
+      createdAt: r.num("created_at"),
+      updatedAt: r.num("updated_at")
     },
     {
-      parentMessageId: optionalString(value.parent_message_id, "team_message.parent_message_id"),
-      discussionRoundId: optionalString(
-        value.discussion_round_id,
-        "team_message.discussion_round_id"
-      ),
-      metadata: value.metadata ?? undefined,
-      visibleAt: optionalNumber(value.visible_at, "team_message.visible_at")
+      parentMessageId: r.optStr("parent_message_id"),
+      discussionRoundId: r.optStr("discussion_round_id"),
+      metadata: r.optJson("metadata"),
+      visibleAt: r.optNum("visible_at")
     }
   )
 }
 
-export function fromRpcTeamRoutingDecisionRecord(
-  value: JsonValue
-): TeamRoutingDecisionRecord {
-  if (!isRecord(value)) throw new Error("team routing decision must be an object")
+export function fromRpcTeamRoutingDecisionRecord(value: JsonValue): TeamRoutingDecisionRecord {
+  const r = rpcRecord(value, "team_routing_decision", "team routing decision")
   return withOptionalFields(
     {
-      id: expectString(value.id, "team_routing_decision.id"),
-      conversationId: expectString(
-        value.conversation_id,
-        "team_routing_decision.conversation_id"
-      ),
-      messageId: expectString(value.message_id, "team_routing_decision.message_id"),
-      mode: expectTeamConversationMode(value.mode),
-      outcome: expectTeamRoutingOutcome(value.outcome),
-      actorPrincipalId: expectString(
-        value.actor_principal_id,
-        "team_routing_decision.actor_principal_id"
-      ),
-      reason: expectString(value.reason, "team_routing_decision.reason"),
-      idempotencyKey: expectString(
-        value.idempotency_key,
-        "team_routing_decision.idempotency_key"
-      ),
-      createdAt: expectNumber(value.created_at, "team_routing_decision.created_at")
+      id: r.str("id"),
+      conversationId: r.str("conversation_id"),
+      messageId: r.str("message_id"),
+      mode: expectTeamConversationMode(r.raw.mode),
+      outcome: expectTeamRoutingOutcome(r.raw.outcome),
+      actorPrincipalId: r.str("actor_principal_id"),
+      reason: r.str("reason"),
+      idempotencyKey: r.str("idempotency_key"),
+      createdAt: r.num("created_at")
     },
-    {
-      leadParticipantId: optionalString(
-        value.lead_participant_id,
-        "team_routing_decision.lead_participant_id"
-      ),
-      metadata: value.metadata ?? undefined
-    }
+    { leadParticipantId: r.optStr("lead_participant_id"), metadata: r.optJson("metadata") }
   )
 }
 
 export function fromRpcTeamDeliveryRecord(value: JsonValue): TeamDeliveryRecord {
-  if (!isRecord(value)) throw new Error("team delivery must be an object")
+  const r = rpcRecord(value, "team_delivery", "team delivery")
   return withOptionalFields(
     {
-      id: expectString(value.id, "team_delivery.id"),
-      conversationId: expectString(value.conversation_id, "team_delivery.conversation_id"),
-      messageId: expectString(value.message_id, "team_delivery.message_id"),
-      routingDecisionId: expectString(
-        value.routing_decision_id,
-        "team_delivery.routing_decision_id"
-      ),
-      discussionRoundId: expectString(
-        value.discussion_round_id,
-        "team_delivery.discussion_round_id"
-      ),
-      targetParticipantId: expectString(
-        value.target_participant_id,
-        "team_delivery.target_participant_id"
-      ),
-      role: expectTeamDeliveryRole(value.role),
-      trigger: expectTeamDeliveryTrigger(value.trigger),
-      state: expectTeamDeliveryState(value.state),
-      targetSessionId: expectString(value.target_session_id, "team_delivery.target_session_id"),
-      dispatchJobId: expectString(value.dispatch_job_id, "team_delivery.dispatch_job_id"),
-      idempotencyKey: expectString(value.idempotency_key, "team_delivery.idempotency_key"),
-      createdAt: expectNumber(value.created_at, "team_delivery.created_at"),
-      updatedAt: expectNumber(value.updated_at, "team_delivery.updated_at")
+      id: r.str("id"),
+      conversationId: r.str("conversation_id"),
+      messageId: r.str("message_id"),
+      routingDecisionId: r.str("routing_decision_id"),
+      discussionRoundId: r.str("discussion_round_id"),
+      targetParticipantId: r.str("target_participant_id"),
+      role: expectTeamDeliveryRole(r.raw.role),
+      trigger: expectTeamDeliveryTrigger(r.raw.trigger),
+      state: expectTeamDeliveryState(r.raw.state),
+      targetSessionId: r.str("target_session_id"),
+      dispatchJobId: r.str("dispatch_job_id"),
+      idempotencyKey: r.str("idempotency_key"),
+      createdAt: r.num("created_at"),
+      updatedAt: r.num("updated_at")
     },
     {
-      childInputId: optionalString(value.child_input_id, "team_delivery.child_input_id"),
-      childTurnId: optionalString(value.child_turn_id, "team_delivery.child_turn_id"),
-      childTurnJobId: optionalString(
-        value.child_turn_job_id,
-        "team_delivery.child_turn_job_id"
-      ),
-      outcomeJobId: optionalString(value.outcome_job_id, "team_delivery.outcome_job_id"),
-      replyMessageId: optionalString(
-        value.reply_message_id,
-        "team_delivery.reply_message_id"
-      ),
-      participationToolExecutionId: optionalString(
-        value.participation_tool_execution_id,
-        "team_delivery.participation_tool_execution_id"
-      ),
-      budgetGrantId: optionalString(value.budget_grant_id, "team_delivery.budget_grant_id"),
-      lastError: value.last_error ?? undefined,
-      materializedAt: optionalNumber(value.materialized_at, "team_delivery.materialized_at"),
-      finishedAt: optionalNumber(value.finished_at, "team_delivery.finished_at")
+      childInputId: r.optStr("child_input_id"),
+      childTurnId: r.optStr("child_turn_id"),
+      childTurnJobId: r.optStr("child_turn_job_id"),
+      outcomeJobId: r.optStr("outcome_job_id"),
+      replyMessageId: r.optStr("reply_message_id"),
+      participationToolExecutionId: r.optStr("participation_tool_execution_id"),
+      budgetGrantId: r.optStr("budget_grant_id"),
+      lastError: r.optJson("last_error"),
+      materializedAt: r.optNum("materialized_at"),
+      finishedAt: r.optNum("finished_at")
     }
   )
 }
 
-export function fromRpcRouteTeamMessageReceipt(
-  value: JsonValue
-): RouteTeamMessageReceipt {
-  if (!isRecord(value)) throw new Error("team route receipt must be an object")
-  assertArray(value.deliveries, "team route deliveries")
-  assertArray(value.dispatch_jobs, "team route dispatch jobs")
+export function fromRpcRouteTeamMessageReceipt(value: JsonValue): RouteTeamMessageReceipt {
+  const r = rpcRecord(value, "team route", "team route receipt")
   return withOptionalFields(
     {
-      message: fromRpcTeamMessageRecord(value.message ?? null),
-      decision: fromRpcTeamRoutingDecisionRecord(value.decision ?? null),
-      deliveries: value.deliveries.map(fromRpcTeamDeliveryRecord),
-      dispatchJobs: value.dispatch_jobs.map(fromRpcSchedulerJobRecord),
-      created: expectBoolean(value.created, "team route created")
+      message: fromRpcTeamMessageRecord(r.raw.message ?? null),
+      decision: fromRpcTeamRoutingDecisionRecord(r.raw.decision ?? null),
+      deliveries: r.arr("deliveries", fromRpcTeamDeliveryRecord),
+      dispatchJobs: r.arr("dispatch_jobs", fromRpcSchedulerJobRecord),
+      created: r.bool("created")
     },
     {
-      round: value.round === null
-        ? undefined
-        : fromRpcTeamDiscussionRoundRecord(value.round ?? null)
+      round:
+        r.raw.round === null ? undefined : fromRpcTeamDiscussionRoundRecord(r.raw.round ?? null)
     }
   )
 }
@@ -461,88 +390,84 @@ export function fromRpcRouteTeamMessageReceipt(
 export function fromRpcTeamDeliveryMaterializationContext(
   value: JsonValue
 ): TeamDeliveryMaterializationContext {
-  if (!isRecord(value)) throw new Error("team delivery context must be an object")
+  const r = rpcRecord(value, "team delivery context")
   return {
-    conversation: fromRpcTeamConversationRecord(value.conversation ?? null),
-    participant: fromRpcTeamParticipantRecord(value.participant ?? null),
-    message: fromRpcTeamMessageRecord(value.message ?? null),
-    delivery: fromRpcTeamDeliveryRecord(value.delivery ?? null),
-    dispatchJob: fromRpcSchedulerJobRecord(value.dispatch_job ?? null),
-    childPlan: fromRpcTeamDeliveryChildTurnPlan(value.child_plan)
+    conversation: fromRpcTeamConversationRecord(r.raw.conversation ?? null),
+    participant: fromRpcTeamParticipantRecord(r.raw.participant ?? null),
+    message: fromRpcTeamMessageRecord(r.raw.message ?? null),
+    delivery: fromRpcTeamDeliveryRecord(r.raw.delivery ?? null),
+    dispatchJob: fromRpcSchedulerJobRecord(r.raw.dispatch_job ?? null),
+    childPlan: fromRpcTeamDeliveryChildTurnPlan(r.raw.child_plan)
   }
 }
 
 function fromRpcTeamDeliveryChildTurnPlan(
   value: JsonValue | undefined
 ): TeamDeliveryMaterializationContext["childPlan"] {
-  if (!isRecord(value)) throw new Error("team delivery child plan must be an object")
-  const inputType = expectString(value.input_type, "team_delivery_child_plan.input_type")
+  const r = rpcRecord(value, "team_delivery_child_plan", "team delivery child plan")
+  const inputType = r.str("input_type")
   if (inputType !== "user" && inputType !== "system") {
     throw new Error("team delivery child plan input_type is invalid")
   }
-  const intent = expectString(value.intent, "team_delivery_child_plan.intent")
+  const intent = r.str("intent")
   if (intent !== "normal") throw new Error("team delivery child plan intent is invalid")
   return {
-    sessionId: expectString(value.session_id, "team_delivery_child_plan.session_id"),
-    inputId: expectString(value.input_id, "team_delivery_child_plan.input_id"),
-    turnId: expectString(value.turn_id, "team_delivery_child_plan.turn_id"),
-    jobId: expectString(value.job_id, "team_delivery_child_plan.job_id"),
-    principalId: expectString(value.principal_id, "team_delivery_child_plan.principal_id"),
+    sessionId: r.str("session_id"),
+    inputId: r.str("input_id"),
+    turnId: r.str("turn_id"),
+    jobId: r.str("job_id"),
+    principalId: r.str("principal_id"),
     inputType,
-    content: messagePartsFromJson(value.content),
-    origin: expectSessionInputOrigin(value.origin),
+    content: messagePartsFromJson(r.raw.content),
+    origin: expectSessionInputOrigin(r.raw.origin),
     intent,
-    inputIdempotencyKey: expectString(
-      value.input_idempotency_key,
-      "team_delivery_child_plan.input_idempotency_key"
-    ),
-    jobIdempotencyKey: expectString(
-      value.job_idempotency_key,
-      "team_delivery_child_plan.job_idempotency_key"
-    )
+    inputIdempotencyKey: r.str("input_idempotency_key"),
+    jobIdempotencyKey: r.str("job_idempotency_key")
   }
 }
 
 export function fromRpcMaterializeTeamDeliveryReceipt(
   value: JsonValue
 ): MaterializeTeamDeliveryReceipt {
-  if (!isRecord(value)) throw new Error("team materialization receipt must be an object")
+  const r = rpcRecord(value, "team materialization", "team materialization receipt")
   return {
-    delivery: fromRpcTeamDeliveryRecord(value.delivery ?? null),
-    dispatchJob: fromRpcSchedulerJobRecord(value.dispatch_job ?? null),
-    submission: fromRpcSubmitSessionTurnReceipt(value.submission ?? null),
-    created: expectBoolean(value.created, "team materialization created")
+    delivery: fromRpcTeamDeliveryRecord(r.raw.delivery ?? null),
+    dispatchJob: fromRpcSchedulerJobRecord(r.raw.dispatch_job ?? null),
+    submission: fromRpcSubmitSessionTurnReceipt(r.raw.submission ?? null),
+    created: r.bool("created")
   }
 }
 
 export function fromRpcFailTeamDeliveryMaterializationReceipt(
   value: JsonValue
 ): FailTeamDeliveryMaterializationReceipt {
-  if (!isRecord(value)) throw new Error("team materialization failure receipt must be an object")
+  const r = rpcRecord(value, "team materialization failure receipt")
   return {
-    delivery: fromRpcTeamDeliveryRecord(value.delivery ?? null),
-    dispatchJob: fromRpcSchedulerJobRecord(value.dispatch_job ?? null)
+    delivery: fromRpcTeamDeliveryRecord(r.raw.delivery ?? null),
+    dispatchJob: fromRpcSchedulerJobRecord(r.raw.dispatch_job ?? null)
   }
 }
 
 export function fromRpcProjectTeamDeliveryOutcomeReceipt(
   value: JsonValue
 ): ProjectTeamDeliveryOutcomeReceipt {
-  if (!isRecord(value)) throw new Error("team outcome projection receipt must be an object")
+  const r = rpcRecord(value, "team outcome projection", "team outcome projection receipt")
   return withOptionalFields(
     {
-      delivery: fromRpcTeamDeliveryRecord(value.delivery ?? null),
-      outcomeJob: fromRpcSchedulerJobRecord(value.outcome_job ?? null),
-      childTurn: fromRpcSessionTurnRecord(value.child_turn ?? null),
-      created: expectBoolean(value.created, "team outcome projection created")
+      delivery: fromRpcTeamDeliveryRecord(r.raw.delivery ?? null),
+      outcomeJob: fromRpcSchedulerJobRecord(r.raw.outcome_job ?? null),
+      childTurn: fromRpcSessionTurnRecord(r.raw.child_turn ?? null),
+      created: r.bool("created")
     },
     {
-      childAssistantMessage: value.child_assistant_message === null
-        ? undefined
-        : fromRpcSessionMessageRecord(value.child_assistant_message ?? null),
-      replyMessage: value.reply_message === null
-        ? undefined
-        : fromRpcTeamMessageRecord(value.reply_message ?? null)
+      childAssistantMessage:
+        r.raw.child_assistant_message === null
+          ? undefined
+          : fromRpcSessionMessageRecord(r.raw.child_assistant_message ?? null),
+      replyMessage:
+        r.raw.reply_message === null
+          ? undefined
+          : fromRpcTeamMessageRecord(r.raw.reply_message ?? null)
     }
   )
 }
@@ -555,9 +480,9 @@ function toRpcTeamTarget(target: TeamTarget): TeamTargetWire {
 }
 
 function fromRpcTeamTarget(value: JsonValue): TeamTarget {
-  if (!isRecord(value)) throw new Error("team target must be an object")
-  const kind = expectString(value.kind, "team_target.kind")
-  const participantId = optionalString(value.participant_id, "team_target.participant_id")
+  const r = rpcRecord(value, "team_target", "team target")
+  const kind = r.str("kind")
+  const participantId = r.optStr("participant_id")
   if (kind === "participant" && participantId !== undefined) {
     return { kind, participantId }
   }

@@ -1,31 +1,23 @@
-import {
-  type JsonValue,
-  type WorkspaceChangeOperationRecord,
-  type WorkspaceChangeProposalApplyAttemptRecord,
-  type WorkspaceChangeProposalApplyClaimResult,
-  type WorkspaceChangeProposalApplySettlement,
-  type WorkspaceChangeProposalOperationRecord,
-  type WorkspaceChangeProposalRecord,
-  type WorkspaceChangeProposalRecoveryResult,
-  type WorkspaceChangeSetRecord,
-  type WorkspaceChangeTransactionAttemptRecord,
-  type WorkspaceChangeTransactionClaimResult,
-  type WorkspaceChangeTransactionFileRecord,
-  type WorkspaceChangeTransactionFinalization,
-  type WorkspaceChangeTransactionReconciliation,
-  type WorkspaceChangeTransactionRecord,
-  type WorkspaceChangeTransactionSnapshot,
+import type {
+  JsonValue,
+  WorkspaceChangeOperationRecord,
+  WorkspaceChangeProposalApplyAttemptRecord,
+  WorkspaceChangeProposalApplyClaimResult,
+  WorkspaceChangeProposalApplySettlement,
+  WorkspaceChangeProposalOperationRecord,
+  WorkspaceChangeProposalRecord,
+  WorkspaceChangeProposalRecoveryResult,
+  WorkspaceChangeSetRecord,
+  WorkspaceChangeTransactionAttemptRecord,
+  WorkspaceChangeTransactionClaimResult,
+  WorkspaceChangeTransactionFileRecord,
+  WorkspaceChangeTransactionFinalization,
+  WorkspaceChangeTransactionReconciliation,
+  WorkspaceChangeTransactionRecord,
+  WorkspaceChangeTransactionSnapshot,
 } from "@wanex/protocol";
 
-import {
-  expectJsonField,
-  expectNumber,
-  expectString,
-  isRecord,
-  optionalNumber,
-  optionalString,
-  withOptionalFields,
-} from "./codec-common.js";
+import { isRecord, rpcRecord, withOptionalFields } from "./codec-common.js";
 import {
   expectWorkspaceChangeApplyStatus,
   expectWorkspaceChangeOperationKind,
@@ -40,120 +32,74 @@ import {
   workspaceChangeSetFromJson,
 } from "./codec-workspace-values.js";
 
-export function fromRpcWorkspaceChangeSetRecord(
-  value: JsonValue,
-): WorkspaceChangeSetRecord {
-  if (!isRecord(value)) {
-    throw new Error("workspace changeset must be an object");
-  }
-  return {
-    id: expectString(value.id, "workspace_changeset.id"),
-    workspaceId: expectString(
-      value.workspace_id,
-      "workspace_changeset.workspace_id",
-    ),
-    principalId: expectString(
-      value.principal_id,
-      "workspace_changeset.principal_id",
-    ),
-    changeSet: workspaceChangeSetFromJson(
-      expectJsonField(value, "changeset", "workspace_changeset.changeset"),
-    ),
-    currentState: expectWorkspaceChangeSetState(
-      value.current_state,
-      "workspace_changeset.current_state",
-    ),
-    createdAt: expectNumber(value.created_at, "workspace_changeset.created_at"),
-    updatedAt: expectNumber(value.updated_at, "workspace_changeset.updated_at"),
-    ...(value.title === null || value.title === undefined
-      ? {}
-      : { title: expectString(value.title, "workspace_changeset.title") }),
-    ...(value.base_revision === null || value.base_revision === undefined
-      ? {}
-      : {
-          baseRevision: expectString(
-            value.base_revision,
-            "workspace_changeset.base_revision",
-          ),
-        }),
-  };
+const PROPOSAL_APPLY_ATTEMPT_STATES = ["active", "applied", "failed", "recovery_required"] as const;
+const PROPOSAL_APPLY_CLAIM_STATUSES = [
+  "claimed",
+  "busy",
+  "recovery_required",
+  "not_ready",
+  "already_terminal",
+] as const;
+const PROPOSAL_RECOVERY_STATUSES = ["marked", "not_due", "unchanged"] as const;
+const TRANSACTION_OPERATIONS = ["apply", "undo"] as const;
+const TRANSACTION_SOURCE_KINDS = ["proposal", "tool", "host"] as const;
+const TRANSACTION_ATTEMPT_KINDS = ["execution", "recovery"] as const;
+const TRANSACTION_CLAIM_STATUSES = [
+  "claimed",
+  "busy",
+  "recovery_required",
+  "already_terminal",
+] as const;
+
+export function fromRpcWorkspaceChangeSetRecord(value: JsonValue): WorkspaceChangeSetRecord {
+  const r = rpcRecord(value, "workspace_changeset", "workspace changeset");
+  return withOptionalFields(
+    {
+      id: r.str("id"),
+      workspaceId: r.str("workspace_id"),
+      principalId: r.str("principal_id"),
+      changeSet: r.field("changeset", workspaceChangeSetFromJson),
+      currentState: expectWorkspaceChangeSetState(r.raw.current_state, "workspace_changeset.current_state"),
+      createdAt: r.num("created_at"),
+      updatedAt: r.num("updated_at"),
+    },
+    { title: r.optStr("title"), baseRevision: r.optStr("base_revision") },
+  );
 }
 
 export function fromRpcWorkspaceChangeOperationRecord(
   value: JsonValue,
 ): WorkspaceChangeOperationRecord {
-  if (!isRecord(value)) {
-    throw new Error("workspace change operation must be an object");
-  }
+  const r = rpcRecord(value, "workspace_change_operation", "workspace change operation");
   return {
-    id: expectString(value.id, "workspace_change_operation.id"),
-    changeSetId: expectString(
-      value.changeset_id,
-      "workspace_change_operation.changeset_id",
-    ),
-    operation: expectWorkspaceChangeOperationKind(
-      value.operation,
-      "workspace_change_operation.operation",
-    ),
-    status: expectWorkspaceChangeApplyStatus(
-      value.status,
-      "workspace_change_operation.status",
-    ),
-    receipt: workspaceChangeReceiptFromJson(
-      expectJsonField(value, "receipt", "workspace_change_operation.receipt"),
-    ),
-    createdAt: expectNumber(
-      value.created_at,
-      "workspace_change_operation.created_at",
-    ),
+    id: r.str("id"),
+    changeSetId: r.str("changeset_id"),
+    operation: expectWorkspaceChangeOperationKind(r.raw.operation, "workspace_change_operation.operation"),
+    status: expectWorkspaceChangeApplyStatus(r.raw.status, "workspace_change_operation.status"),
+    receipt: r.field("receipt", workspaceChangeReceiptFromJson),
+    createdAt: r.num("created_at"),
   };
 }
 
 export function fromRpcWorkspaceChangeProposalRecord(
   value: JsonValue,
 ): WorkspaceChangeProposalRecord {
-  if (!isRecord(value)) {
-    throw new Error("workspace change proposal must be an object");
-  }
+  const r = rpcRecord(value, "workspace_change_proposal", "workspace change proposal");
   return withOptionalFields(
     {
-      id: expectString(value.id, "workspace_change_proposal.id"),
-      workspaceId: expectString(
-        value.workspace_id,
-        "workspace_change_proposal.workspace_id",
-      ),
-      changeSetId: expectString(
-        value.changeset_id,
-        "workspace_change_proposal.changeset_id",
-      ),
-      principalId: expectString(
-        value.principal_id,
-        "workspace_change_proposal.principal_id",
-      ),
-      state: expectWorkspaceChangeProposalState(
-        value.state,
-        "workspace_change_proposal.state",
-      ),
-      createdAt: expectNumber(
-        value.created_at,
-        "workspace_change_proposal.created_at",
-      ),
-      updatedAt: expectNumber(
-        value.updated_at,
-        "workspace_change_proposal.updated_at",
-      ),
+      id: r.str("id"),
+      workspaceId: r.str("workspace_id"),
+      changeSetId: r.str("changeset_id"),
+      principalId: r.str("principal_id"),
+      state: expectWorkspaceChangeProposalState(r.raw.state, "workspace_change_proposal.state"),
+      createdAt: r.num("created_at"),
+      updatedAt: r.num("updated_at"),
     },
     {
-      title: optionalString(value.title, "workspace_change_proposal.title"),
-      summary: optionalString(
-        value.summary,
-        "workspace_change_proposal.summary",
-      ),
-      metadata: value.metadata ?? undefined,
-      closedAt: optionalNumber(
-        value.closed_at,
-        "workspace_change_proposal.closed_at",
-      ),
+      title: r.optStr("title"),
+      summary: r.optStr("summary"),
+      metadata: r.optJson("metadata"),
+      closedAt: r.optNum("closed_at"),
     },
   );
 }
@@ -161,103 +107,57 @@ export function fromRpcWorkspaceChangeProposalRecord(
 export function fromRpcWorkspaceChangeProposalOperationRecord(
   value: JsonValue,
 ): WorkspaceChangeProposalOperationRecord {
-  if (!isRecord(value)) {
-    throw new Error("workspace change proposal operation must be an object");
-  }
+  const r = rpcRecord(
+    value,
+    "workspace_change_proposal_operation",
+    "workspace change proposal operation",
+  );
   return withOptionalFields(
     {
-      id: expectString(value.id, "workspace_change_proposal_operation.id"),
-      proposalId: expectString(
-        value.proposal_id,
-        "workspace_change_proposal_operation.proposal_id",
-      ),
+      id: r.str("id"),
+      proposalId: r.str("proposal_id"),
       operation: expectWorkspaceChangeProposalOperationKind(
-        value.operation,
+        r.raw.operation,
         "workspace_change_proposal_operation.operation",
       ),
-      actorId: expectString(
-        value.actor_id,
-        "workspace_change_proposal_operation.actor_id",
-      ),
+      actorId: r.str("actor_id"),
       fromState: expectWorkspaceChangeProposalState(
-        value.from_state,
+        r.raw.from_state,
         "workspace_change_proposal_operation.from_state",
       ),
       toState: expectWorkspaceChangeProposalState(
-        value.to_state,
+        r.raw.to_state,
         "workspace_change_proposal_operation.to_state",
       ),
-      createdAt: expectNumber(
-        value.created_at,
-        "workspace_change_proposal_operation.created_at",
-      ),
+      createdAt: r.num("created_at"),
     },
-    {
-      reason: optionalString(
-        value.reason,
-        "workspace_change_proposal_operation.reason",
-      ),
-      metadata: value.metadata ?? undefined,
-    },
+    { reason: r.optStr("reason"), metadata: r.optJson("metadata") },
   );
 }
 
 export function fromRpcWorkspaceChangeProposalApplyAttemptRecord(
   value: JsonValue,
 ): WorkspaceChangeProposalApplyAttemptRecord {
-  if (!isRecord(value)) {
-    throw new Error(
-      "workspace change proposal apply attempt must be an object",
-    );
-  }
-  const state = expectString(
-    value.state,
-    "workspace_change_proposal_apply_attempt.state",
+  const r = rpcRecord(
+    value,
+    "workspace_change_proposal_apply_attempt",
+    "workspace change proposal apply attempt",
   );
-  if (
-    state !== "active" &&
-    state !== "applied" &&
-    state !== "failed" &&
-    state !== "recovery_required"
-  ) {
-    throw new Error(`invalid workspace proposal apply attempt state: ${state}`);
-  }
   return withOptionalFields(
     {
-      id: expectString(value.id, "workspace_change_proposal_apply_attempt.id"),
-      proposalId: expectString(
-        value.proposal_id,
-        "workspace_change_proposal_apply_attempt.proposal_id",
-      ),
-      ownerId: expectString(
-        value.owner_id,
-        "workspace_change_proposal_apply_attempt.owner_id",
-      ),
-      state,
-      leaseExpiresAt: expectNumber(
-        value.lease_expires_at,
-        "workspace_change_proposal_apply_attempt.lease_expires_at",
-      ),
-      claimedAt: expectNumber(
-        value.claimed_at,
-        "workspace_change_proposal_apply_attempt.claimed_at",
-      ),
-      updatedAt: expectNumber(
-        value.updated_at,
-        "workspace_change_proposal_apply_attempt.updated_at",
-      ),
+      id: r.str("id"),
+      proposalId: r.str("proposal_id"),
+      ownerId: r.str("owner_id"),
+      state: r.oneOf("state", "workspace proposal apply attempt state", PROPOSAL_APPLY_ATTEMPT_STATES),
+      leaseExpiresAt: r.num("lease_expires_at"),
+      claimedAt: r.num("claimed_at"),
+      updatedAt: r.num("updated_at"),
     },
     {
-      workspaceOperationId: optionalString(
-        value.workspace_operation_id,
-        "workspace_change_proposal_apply_attempt.workspace_operation_id",
-      ),
-      metadata: value.metadata ?? undefined,
-      failure: value.failure ?? undefined,
-      finishedAt: optionalNumber(
-        value.finished_at,
-        "workspace_change_proposal_apply_attempt.finished_at",
-      ),
+      workspaceOperationId: r.optStr("workspace_operation_id"),
+      metadata: r.optJson("metadata"),
+      failure: r.optJson("failure"),
+      finishedAt: r.optNum("finished_at"),
     },
   );
 }
@@ -265,171 +165,67 @@ export function fromRpcWorkspaceChangeProposalApplyAttemptRecord(
 export function fromRpcWorkspaceChangeProposalApplyClaimResult(
   value: JsonValue,
 ): WorkspaceChangeProposalApplyClaimResult {
-  if (!isRecord(value)) {
-    throw new Error("workspace proposal apply claim result must be an object");
-  }
-  const status = expectString(value.status, "workspace_apply_claim.status");
-  if (
-    status !== "claimed" &&
-    status !== "busy" &&
-    status !== "recovery_required" &&
-    status !== "not_ready" &&
-    status !== "already_terminal"
-  ) {
-    throw new Error(`invalid workspace proposal apply claim status: ${status}`);
-  }
-  return {
-    status,
-    proposal: fromRpcWorkspaceChangeProposalRecord(
-      expectJsonField(value, "proposal", "workspace_apply_claim.proposal"),
-    ),
-    ...(value.attempt === null || value.attempt === undefined
-      ? {}
-      : {
-          attempt: fromRpcWorkspaceChangeProposalApplyAttemptRecord(
-            expectJsonField(value, "attempt", "workspace_apply_claim.attempt"),
-          ),
-        }),
-  };
+  const r = rpcRecord(value, "workspace_apply_claim", "workspace proposal apply claim result");
+  return withOptionalFields(
+    {
+      status: r.oneOf("status", "workspace proposal apply claim status", PROPOSAL_APPLY_CLAIM_STATUSES),
+      proposal: r.field("proposal", fromRpcWorkspaceChangeProposalRecord),
+    },
+    { attempt: r.optField("attempt", fromRpcWorkspaceChangeProposalApplyAttemptRecord) },
+  );
 }
 
 export function fromRpcWorkspaceChangeProposalApplySettlement(
   value: JsonValue,
 ): WorkspaceChangeProposalApplySettlement {
-  if (!isRecord(value)) {
-    throw new Error("workspace proposal apply settlement must be an object");
-  }
+  const r = rpcRecord(value, "workspace_apply_settlement", "workspace proposal apply settlement");
   return {
-    proposal: fromRpcWorkspaceChangeProposalRecord(
-      expectJsonField(value, "proposal", "workspace_apply_settlement.proposal"),
-    ),
-    attempt: fromRpcWorkspaceChangeProposalApplyAttemptRecord(
-      expectJsonField(value, "attempt", "workspace_apply_settlement.attempt"),
-    ),
+    proposal: r.field("proposal", fromRpcWorkspaceChangeProposalRecord),
+    attempt: r.field("attempt", fromRpcWorkspaceChangeProposalApplyAttemptRecord),
   };
 }
 
 export function fromRpcWorkspaceChangeProposalRecoveryResult(
   value: JsonValue,
 ): WorkspaceChangeProposalRecoveryResult {
-  if (!isRecord(value)) {
-    throw new Error("workspace proposal recovery result must be an object");
-  }
-  const status = expectString(value.status, "workspace_apply_recovery.status");
-  if (status !== "marked" && status !== "not_due" && status !== "unchanged") {
-    throw new Error(`invalid workspace proposal recovery status: ${status}`);
-  }
-  return {
-    status,
-    proposal: fromRpcWorkspaceChangeProposalRecord(
-      expectJsonField(value, "proposal", "workspace_apply_recovery.proposal"),
-    ),
-    ...(value.attempt === null || value.attempt === undefined
-      ? {}
-      : {
-          attempt: fromRpcWorkspaceChangeProposalApplyAttemptRecord(
-            expectJsonField(
-              value,
-              "attempt",
-              "workspace_apply_recovery.attempt",
-            ),
-          ),
-        }),
-  };
+  const r = rpcRecord(value, "workspace_apply_recovery", "workspace proposal recovery result");
+  return withOptionalFields(
+    {
+      status: r.oneOf("status", "workspace proposal recovery status", PROPOSAL_RECOVERY_STATUSES),
+      proposal: r.field("proposal", fromRpcWorkspaceChangeProposalRecord),
+    },
+    { attempt: r.optField("attempt", fromRpcWorkspaceChangeProposalApplyAttemptRecord) },
+  );
 }
 
 export function fromRpcWorkspaceChangeTransactionRecord(
   value: JsonValue,
 ): WorkspaceChangeTransactionRecord {
-  if (!isRecord(value)) {
-    throw new Error("workspace transaction must be an object");
-  }
-  const operation = expectString(
-    value.operation,
-    "workspace_transaction.operation",
-  );
-  if (operation !== "apply" && operation !== "undo") {
-    throw new Error(`invalid workspace transaction operation: ${operation}`);
-  }
-  const sourceKind = expectString(
-    value.source_kind,
-    "workspace_transaction.source_kind",
-  );
-  if (
-    sourceKind !== "proposal" &&
-    sourceKind !== "tool" &&
-    sourceKind !== "host"
-  ) {
-    throw new Error(`invalid workspace transaction source kind: ${sourceKind}`);
-  }
+  const r = rpcRecord(value, "workspace_transaction", "workspace transaction");
   return withOptionalFields(
     {
-      id: expectString(value.id, "workspace_transaction.id"),
-      workspaceId: expectString(
-        value.workspace_id,
-        "workspace_transaction.workspace_id",
-      ),
-      changeSetId: expectString(
-        value.changeset_id,
-        "workspace_transaction.changeset_id",
-      ),
-      operation,
-      sourceKind,
-      sourceId: expectString(
-        value.source_id,
-        "workspace_transaction.source_id",
-      ),
-      idempotencyKey: expectString(
-        value.idempotency_key,
-        "workspace_transaction.idempotency_key",
-      ),
-      rootIdentitySha256: expectString(
-        value.root_identity_sha256,
-        "workspace_transaction.root_identity_sha256",
-      ),
-      state: expectWorkspaceChangeTransactionState(
-        value.state,
-        "workspace_transaction.state",
-      ),
-      createdAt: expectNumber(
-        value.created_at,
-        "workspace_transaction.created_at",
-      ),
-      updatedAt: expectNumber(
-        value.updated_at,
-        "workspace_transaction.updated_at",
-      ),
+      id: r.str("id"),
+      workspaceId: r.str("workspace_id"),
+      changeSetId: r.str("changeset_id"),
+      operation: r.oneOf("operation", "workspace transaction operation", TRANSACTION_OPERATIONS),
+      sourceKind: r.oneOf("source_kind", "workspace transaction source kind", TRANSACTION_SOURCE_KINDS),
+      sourceId: r.str("source_id"),
+      idempotencyKey: r.str("idempotency_key"),
+      rootIdentitySha256: r.str("root_identity_sha256"),
+      state: expectWorkspaceChangeTransactionState(r.raw.state, "workspace_transaction.state"),
+      createdAt: r.num("created_at"),
+      updatedAt: r.num("updated_at"),
     },
     {
-      undoSourceOperationId: optionalString(
-        value.undo_source_operation_id,
-        "workspace_transaction.undo_source_operation_id",
+      undoSourceOperationId: r.optStr("undo_source_operation_id"),
+      proposalApplyAttemptId: r.optStr("proposal_apply_attempt_id"),
+      planDigest: r.optStr("plan_digest"),
+      recoveryDecision: r.optField("recovery_decision", (v) =>
+        expectWorkspaceChangeTransactionRecoveryDecision(v, "workspace_transaction.recovery_decision"),
       ),
-      proposalApplyAttemptId: optionalString(
-        value.proposal_apply_attempt_id,
-        "workspace_transaction.proposal_apply_attempt_id",
-      ),
-      planDigest: optionalString(
-        value.plan_digest,
-        "workspace_transaction.plan_digest",
-      ),
-      recoveryDecision:
-        value.recovery_decision === null ||
-        value.recovery_decision === undefined
-          ? undefined
-          : expectWorkspaceChangeTransactionRecoveryDecision(
-              value.recovery_decision,
-              "workspace_transaction.recovery_decision",
-            ),
-      workspaceOperationId: optionalString(
-        value.workspace_operation_id,
-        "workspace_transaction.workspace_operation_id",
-      ),
-      failure: value.failure ?? undefined,
-      finishedAt: optionalNumber(
-        value.finished_at,
-        "workspace_transaction.finished_at",
-      ),
+      workspaceOperationId: r.optStr("workspace_operation_id"),
+      failure: r.optJson("failure"),
+      finishedAt: r.optNum("finished_at"),
     },
   );
 }
@@ -437,46 +233,20 @@ export function fromRpcWorkspaceChangeTransactionRecord(
 export function fromRpcWorkspaceChangeTransactionFileRecord(
   value: JsonValue,
 ): WorkspaceChangeTransactionFileRecord {
-  if (!isRecord(value)) {
-    throw new Error("workspace transaction file must be an object");
-  }
+  const r = rpcRecord(value, "workspace_transaction_file", "workspace transaction file");
   return withOptionalFields(
     {
-      transactionId: expectString(
-        value.transaction_id,
-        "workspace_transaction_file.transaction_id",
-      ),
-      ordinal: expectNumber(
-        value.ordinal,
-        "workspace_transaction_file.ordinal",
-      ),
-      path: expectString(value.path, "workspace_transaction_file.path"),
-      state: expectWorkspaceChangeTransactionFileState(
-        value.state,
-        "workspace_transaction_file.state",
-      ),
-      updatedAt: expectNumber(
-        value.updated_at,
-        "workspace_transaction_file.updated_at",
-      ),
+      transactionId: r.str("transaction_id"),
+      ordinal: r.num("ordinal"),
+      path: r.str("path"),
+      state: expectWorkspaceChangeTransactionFileState(r.raw.state, "workspace_transaction_file.state"),
+      updatedAt: r.num("updated_at"),
     },
     {
-      beforeText: optionalString(
-        value.before_text,
-        "workspace_transaction_file.before_text",
-      ),
-      beforeSha256: optionalString(
-        value.before_sha256,
-        "workspace_transaction_file.before_sha256",
-      ),
-      afterText: optionalString(
-        value.after_text,
-        "workspace_transaction_file.after_text",
-      ),
-      afterSha256: optionalString(
-        value.after_sha256,
-        "workspace_transaction_file.after_sha256",
-      ),
+      beforeText: r.optStr("before_text"),
+      beforeSha256: r.optStr("before_sha256"),
+      afterText: r.optStr("after_text"),
+      afterSha256: r.optStr("after_sha256"),
     },
   );
 }
@@ -484,49 +254,22 @@ export function fromRpcWorkspaceChangeTransactionFileRecord(
 export function fromRpcWorkspaceChangeTransactionAttemptRecord(
   value: JsonValue,
 ): WorkspaceChangeTransactionAttemptRecord {
-  if (!isRecord(value)) {
-    throw new Error("workspace transaction attempt must be an object");
-  }
-  const kind = expectString(value.kind, "workspace_transaction_attempt.kind");
-  if (kind !== "execution" && kind !== "recovery") {
-    throw new Error(`invalid workspace transaction attempt kind: ${kind}`);
-  }
+  const r = rpcRecord(value, "workspace_transaction_attempt", "workspace transaction attempt");
   return withOptionalFields(
     {
-      id: expectString(value.id, "workspace_transaction_attempt.id"),
-      transactionId: expectString(
-        value.transaction_id,
-        "workspace_transaction_attempt.transaction_id",
-      ),
-      ownerId: expectString(
-        value.owner_id,
-        "workspace_transaction_attempt.owner_id",
-      ),
-      kind,
+      id: r.str("id"),
+      transactionId: r.str("transaction_id"),
+      ownerId: r.str("owner_id"),
+      kind: r.oneOf("kind", "workspace transaction attempt kind", TRANSACTION_ATTEMPT_KINDS),
       state: expectWorkspaceChangeTransactionAttemptState(
-        value.state,
+        r.raw.state,
         "workspace_transaction_attempt.state",
       ),
-      leaseExpiresAt: expectNumber(
-        value.lease_expires_at,
-        "workspace_transaction_attempt.lease_expires_at",
-      ),
-      startedAt: expectNumber(
-        value.started_at,
-        "workspace_transaction_attempt.started_at",
-      ),
-      updatedAt: expectNumber(
-        value.updated_at,
-        "workspace_transaction_attempt.updated_at",
-      ),
+      leaseExpiresAt: r.num("lease_expires_at"),
+      startedAt: r.num("started_at"),
+      updatedAt: r.num("updated_at"),
     },
-    {
-      failure: value.failure ?? undefined,
-      finishedAt: optionalNumber(
-        value.finished_at,
-        "workspace_transaction_attempt.finished_at",
-      ),
-    },
+    { failure: r.optJson("failure"), finishedAt: r.optNum("finished_at") },
   );
 }
 
@@ -536,126 +279,57 @@ export function fromRpcWorkspaceChangeTransactionSnapshot(
   if (!isRecord(value) || !Array.isArray(value.files)) {
     throw new Error("workspace transaction snapshot must contain a file array");
   }
-  return {
-    transaction: fromRpcWorkspaceChangeTransactionRecord(
-      expectJsonField(
-        value,
-        "transaction",
-        "workspace_transaction_snapshot.transaction",
-      ),
-    ),
-    files: value.files.map(fromRpcWorkspaceChangeTransactionFileRecord),
-    ...(value.active_attempt === null || value.active_attempt === undefined
-      ? {}
-      : {
-          activeAttempt: fromRpcWorkspaceChangeTransactionAttemptRecord(
-            expectJsonField(
-              value,
-              "active_attempt",
-              "workspace_transaction_snapshot.active_attempt",
-            ),
-          ),
-        }),
-  };
+  const r = rpcRecord(value, "workspace_transaction_snapshot");
+  return withOptionalFields(
+    {
+      transaction: r.field("transaction", fromRpcWorkspaceChangeTransactionRecord),
+      files: value.files.map(fromRpcWorkspaceChangeTransactionFileRecord),
+    },
+    { activeAttempt: r.optField("active_attempt", fromRpcWorkspaceChangeTransactionAttemptRecord) },
+  );
 }
 
 export function fromRpcWorkspaceChangeTransactionClaimResult(
   value: JsonValue,
 ): WorkspaceChangeTransactionClaimResult {
-  if (!isRecord(value)) {
-    throw new Error("workspace transaction claim result must be an object");
-  }
-  const status = expectString(
-    value.status,
-    "workspace_transaction_claim.status",
-  );
-  if (
-    status !== "claimed" &&
-    status !== "busy" &&
-    status !== "recovery_required" &&
-    status !== "already_terminal"
-  ) {
-    throw new Error(`invalid workspace transaction claim status: ${status}`);
-  }
+  const r = rpcRecord(value, "workspace_transaction_claim", "workspace transaction claim result");
   return {
-    status,
-    snapshot: fromRpcWorkspaceChangeTransactionSnapshot(
-      expectJsonField(
-        value,
-        "snapshot",
-        "workspace_transaction_claim.snapshot",
-      ),
-    ),
+    status: r.oneOf("status", "workspace transaction claim status", TRANSACTION_CLAIM_STATUSES),
+    snapshot: r.field("snapshot", fromRpcWorkspaceChangeTransactionSnapshot),
   };
 }
 
 export function fromRpcWorkspaceChangeTransactionReconciliation(
   value: JsonValue,
 ): WorkspaceChangeTransactionReconciliation {
-  if (!isRecord(value)) {
-    throw new Error("workspace transaction reconciliation must be an object");
-  }
+  const r = rpcRecord(
+    value,
+    "workspace_transaction_reconciliation",
+    "workspace transaction reconciliation",
+  );
   return {
     decision: expectWorkspaceChangeTransactionRecoveryDecision(
-      value.decision,
+      r.raw.decision,
       "workspace_transaction_reconciliation.decision",
     ),
-    snapshot: fromRpcWorkspaceChangeTransactionSnapshot(
-      expectJsonField(
-        value,
-        "snapshot",
-        "workspace_transaction_reconciliation.snapshot",
-      ),
-    ),
+    snapshot: r.field("snapshot", fromRpcWorkspaceChangeTransactionSnapshot),
   };
 }
 
 export function fromRpcWorkspaceChangeTransactionFinalization(
   value: JsonValue,
 ): WorkspaceChangeTransactionFinalization {
-  if (!isRecord(value)) {
-    throw new Error("workspace transaction finalization must be an object");
-  }
-  return {
-    snapshot: fromRpcWorkspaceChangeTransactionSnapshot(
-      expectJsonField(
-        value,
-        "snapshot",
-        "workspace_transaction_finalization.snapshot",
-      ),
-    ),
-    ...(value.operation === null || value.operation === undefined
-      ? {}
-      : {
-          operation: fromRpcWorkspaceChangeOperationRecord(
-            expectJsonField(
-              value,
-              "operation",
-              "workspace_transaction_finalization.operation",
-            ),
-          ),
-        }),
-    ...(value.proposal === null || value.proposal === undefined
-      ? {}
-      : {
-          proposal: fromRpcWorkspaceChangeProposalRecord(
-            expectJsonField(
-              value,
-              "proposal",
-              "workspace_transaction_finalization.proposal",
-            ),
-          ),
-        }),
-    ...(value.proposal_attempt === null || value.proposal_attempt === undefined
-      ? {}
-      : {
-          proposalAttempt: fromRpcWorkspaceChangeProposalApplyAttemptRecord(
-            expectJsonField(
-              value,
-              "proposal_attempt",
-              "workspace_transaction_finalization.proposal_attempt",
-            ),
-          ),
-        }),
-  };
+  const r = rpcRecord(
+    value,
+    "workspace_transaction_finalization",
+    "workspace transaction finalization",
+  );
+  return withOptionalFields(
+    { snapshot: r.field("snapshot", fromRpcWorkspaceChangeTransactionSnapshot) },
+    {
+      operation: r.optField("operation", fromRpcWorkspaceChangeOperationRecord),
+      proposal: r.optField("proposal", fromRpcWorkspaceChangeProposalRecord),
+      proposalAttempt: r.optField("proposal_attempt", fromRpcWorkspaceChangeProposalApplyAttemptRecord),
+    },
+  );
 }

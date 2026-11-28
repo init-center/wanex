@@ -21,12 +21,10 @@ import type {
 } from "@wanex/protocol"
 import { normalizeToolActivityPresentation } from "@wanex/protocol"
 import {
-  expectBoolean,
-  expectNumber,
   expectString,
   isRecord,
-  optionalNumber,
-  optionalString,
+  rpcRecord,
+  toRpcJsonValue,
   withOptionalFields
 } from "./codec-helpers.js"
 import type {
@@ -39,9 +37,8 @@ import type {
   ResolveToolExecutionApprovalWire,
   ResolveToolExecutionRecoveryWire,
   ToolResultContentPartWire,
-  ToolActivityPresentationWire,
+  ToolActivityPresentationWire
 } from "./generated/storage-rpc.js"
-import { toRpcJsonValue } from "./codec-common.js"
 import { canonicalJson, digestCanonicalJson } from "./codec-canonical.js"
 import {
   fromRpcResourceInputEvidence,
@@ -49,101 +46,119 @@ import {
   toRpcResourceInputEvidence
 } from "./codec-resource.js"
 
+const TOOL_EXECUTION_STATES = [
+  "running",
+  "waiting",
+  "retry_ready",
+  "approved",
+  "denied",
+  "approval_required",
+  "succeeded",
+  "failed",
+  "cancelled",
+  "recovery_required"
+] as const satisfies readonly ToolExecutionState[]
+const TOOL_APPROVAL_DECISIONS = [
+  "approve_once",
+  "deny"
+] as const satisfies readonly ToolExecutionApprovalDecision[]
+const TOOL_ATTEMPT_STATES = [
+  "running",
+  "suspended",
+  "succeeded",
+  "failed",
+  "cancelled",
+  "interrupted",
+  "recovery_required"
+] as const satisfies readonly ToolExecutionAttemptState[]
+const TOOL_RECOVERY_DECISIONS = [
+  "confirm_succeeded",
+  "confirm_failed",
+  "retry",
+  "abandon_turn"
+] as const satisfies readonly ToolExecutionRecoveryDecision[]
+const TOOL_RECOVERY_ACTIONS = [
+  "waiting_for_other_recovery",
+  "turn_requeued",
+  "turn_abandoned"
+] as const satisfies readonly ToolExecutionRecoveryDecisionRecord["action"][]
+
+function expectListed<const T extends string>(
+  value: JsonValue | undefined,
+  allowed: readonly T[],
+  errorMessage: string
+): T {
+  if (typeof value !== "string" || !allowed.includes(value as T)) {
+    throw new Error(errorMessage)
+  }
+  return value as T
+}
+
 export function fromRpcToolExecutionRecord(value: JsonValue): ToolExecutionRecord {
-  if (!isRecord(value)) throw new Error("tool execution must be an object")
+  const r = rpcRecord(value, "tool_execution", "tool execution")
   const content = decodeToolResultContentPair(
-    value.content,
-    value.content_digest,
+    r.raw.content,
+    r.raw.content_digest,
     "tool execution"
   )
   return withOptionalFields(
     {
-      id: expectString(value.id, "tool_execution.id"),
-      sessionId: expectString(value.session_id, "tool_execution.session_id"),
-      turnId: expectString(value.turn_id, "tool_execution.turn_id"),
-      inputId: expectString(value.input_id, "tool_execution.input_id"),
-      sourceMessageId: expectString(
-        value.source_message_id,
-        "tool_execution.source_message_id"
-      ),
-      principalId: expectString(value.principal_id, "tool_execution.principal_id"),
-      toolCallId: expectString(value.tool_call_id, "tool_execution.tool_call_id"),
-      toolName: expectString(value.tool_name, "tool_execution.tool_name"),
-      input: value.input ?? null,
-      descriptor: value.descriptor ?? null,
-      permission: value.permission ?? null,
-      state: expectToolExecutionState(value.state),
-      attemptCount: expectNumber(value.attempt_count, "tool_execution.attempt_count"),
-      idempotencyKey: expectString(value.idempotency_key, "tool_execution.idempotency_key"),
-      approvalRevision: expectNumber(
-        value.approval_revision,
-        "tool_execution.approval_revision"
-      ),
-      recoveryRevision: expectNumber(
-        value.recovery_revision,
-        "tool_execution.recovery_revision"
-      ),
-      createdAt: expectNumber(value.created_at, "tool_execution.created_at"),
-      updatedAt: expectNumber(value.updated_at, "tool_execution.updated_at")
+      id: r.str("id"),
+      sessionId: r.str("session_id"),
+      turnId: r.str("turn_id"),
+      inputId: r.str("input_id"),
+      sourceMessageId: r.str("source_message_id"),
+      principalId: r.str("principal_id"),
+      toolCallId: r.str("tool_call_id"),
+      toolName: r.str("tool_name"),
+      input: r.raw.input ?? null,
+      descriptor: r.raw.descriptor ?? null,
+      permission: r.raw.permission ?? null,
+      state: expectListed(r.raw.state, TOOL_EXECUTION_STATES, "tool_execution.state is invalid"),
+      attemptCount: r.num("attempt_count"),
+      idempotencyKey: r.str("idempotency_key"),
+      approvalRevision: r.num("approval_revision"),
+      recoveryRevision: r.num("recovery_revision"),
+      createdAt: r.num("created_at"),
+      updatedAt: r.num("updated_at")
     },
     {
-      currentInvocationAttemptId: optionalString(
-        value.current_invocation_attempt_id,
-        "tool_execution.current_invocation_attempt_id"
-      ),
-      activity:
-        value.activity === null || value.activity === undefined
-          ? undefined
-          : fromRpcToolActivityEvidence(value.activity),
-      recovery:
-        value.recovery === null || value.recovery === undefined
-          ? undefined
-          : fromRpcToolExecutionRecoveryEvidence(value.recovery),
+      currentInvocationAttemptId: r.optStr("current_invocation_attempt_id"),
+      activity: r.optField("activity", fromRpcToolActivityEvidence),
+      recovery: r.optField("recovery", fromRpcToolExecutionRecoveryEvidence),
       content: content?.content,
       contentDigest: content?.contentDigest,
-      isError:
-        value.is_error === null || value.is_error === undefined
-          ? undefined
-          : expectBoolean(value.is_error, "tool_execution.is_error"),
-      error: value.error === null || value.error === undefined ? undefined : value.error,
-      finishedAt: optionalNumber(value.finished_at, "tool_execution.finished_at")
+      isError: r.optBool("is_error"),
+      error: r.optJson("error"),
+      finishedAt: r.optNum("finished_at")
     }
   )
 }
 
 export function fromRpcToolActivityRecord(value: JsonValue): ToolActivityRecord {
-  if (!isRecord(value)) throw new Error("tool activity must be an object")
+  const r = rpcRecord(value, "tool_activity", "tool activity")
   return withOptionalFields(
     {
-      sessionId: expectString(value.session_id, "tool_activity.session_id"),
-      turnId: expectString(value.turn_id, "tool_activity.turn_id"),
-      sourceMessageId: expectString(
-        value.source_message_id,
-        "tool_activity.source_message_id"
-      ),
-      toolCallId: expectString(value.tool_call_id, "tool_activity.tool_call_id"),
-      toolName: expectString(value.tool_name, "tool_activity.tool_name"),
-      state: expectToolExecutionState(value.state),
-      updatedAt: expectNumber(value.updated_at, "tool_activity.updated_at")
+      sessionId: r.str("session_id"),
+      turnId: r.str("turn_id"),
+      sourceMessageId: r.str("source_message_id"),
+      toolCallId: r.str("tool_call_id"),
+      toolName: r.str("tool_name"),
+      state: expectListed(r.raw.state, TOOL_EXECUTION_STATES, "tool_execution.state is invalid"),
+      updatedAt: r.num("updated_at")
     },
-    {
-      activity:
-        value.activity === null || value.activity === undefined
-          ? undefined
-          : fromRpcToolActivityEvidence(value.activity)
-    }
+    { activity: r.optField("activity", fromRpcToolActivityEvidence) }
   )
 }
 
 export function fromRpcToolActivityEvidence(value: JsonValue): ToolActivityEvidence {
-  if (!isRecord(value)) throw new Error("tool activity evidence must be an object")
+  const r = rpcRecord(value, "tool_activity", "tool activity evidence")
   return withOptionalFields(
-    { call: fromRpcToolActivityPresentation(value.call, "tool_activity.call") },
+    { call: fromRpcToolActivityPresentation(r.raw.call, "tool_activity.call") },
     {
-      result:
-        value.result === null || value.result === undefined
-          ? undefined
-          : fromRpcToolActivityPresentation(value.result, "tool_activity.result")
+      result: r.optField("result", (result) =>
+        fromRpcToolActivityPresentation(result, "tool_activity.result")
+      )
     }
   )
 }
@@ -152,25 +167,29 @@ function fromRpcToolActivityPresentation(
   value: JsonValue | undefined,
   path: string
 ): ToolActivityPresentation {
-  if (!isRecord(value)) throw new Error(`${path} must be an object`)
-  const rawDetails = value.details
-  const details = rawDetails === null || rawDetails === undefined
-    ? undefined
-    : Array.isArray(rawDetails)
-      ? rawDetails.map((detail, index) => {
-          if (!isRecord(detail)) throw new Error(`${path}.details[${index}] must be an object`)
-          return {
-            label: expectString(detail.label, `${path}.details[${index}].label`),
-            value: expectString(detail.value, `${path}.details[${index}].value`)
-          }
-        })
-      : (() => { throw new Error(`${path}.details must be an array`) })()
-  return normalizeToolActivityPresentation({
-    summary: expectString(value.summary, `${path}.summary`),
-    ...(value.action === null || value.action === undefined ? {} : { action: expectString(value.action, `${path}.action`) as NonNullable<ToolActivityPresentation["action"]> }),
-    ...(value.targets === null || value.targets === undefined ? {} : { targets: Array.isArray(value.targets) ? value.targets.map((target) => expectString(target, `${path}.target`)) : (() => { throw new Error(`${path}.targets must be an array`) })() }),
-    ...(details === undefined ? {} : { details })
-  }, path)
+  const r = rpcRecord(value, path)
+  const details = r.optArr("details", (detail, index) => {
+    const d = rpcRecord(detail, `${path}.details[${index}]`)
+    return { label: d.str("label"), value: d.str("value") }
+  })
+  const targets =
+    r.raw.targets === null || r.raw.targets === undefined
+      ? undefined
+      : Array.isArray(r.raw.targets)
+        ? r.raw.targets.map((target) => expectString(target, `${path}.target`))
+        : (() => {
+            throw new Error(`${path}.targets must be an array`)
+          })()
+  const action = r.optStr("action") as ToolActivityPresentation["action"] | undefined
+  return normalizeToolActivityPresentation(
+    {
+      summary: r.str("summary"),
+      ...(action === undefined ? {} : { action }),
+      ...(targets === undefined ? {} : { targets }),
+      ...(details === undefined ? {} : { details })
+    },
+    path
+  )
 }
 
 export function fromRpcToolExecutionRecoveryEvidence(
@@ -179,16 +198,11 @@ export function fromRpcToolExecutionRecoveryEvidence(
   if (!isRecord(value) || value.type !== "ambiguous_tool_outcome") {
     throw new Error("tool execution recovery evidence is invalid")
   }
+  const r = rpcRecord(value, "tool recovery evidence")
   return withOptionalFields(
+    { type: "ambiguous_tool_outcome" as const, message: r.str("message") },
     {
-      type: "ambiguous_tool_outcome" as const,
-      message: expectString(value.message, "tool recovery evidence.message")
-    },
-    {
-      reconciliationRef: optionalString(
-        value.reconciliationRef,
-        "tool recovery evidence.reconciliationRef"
-      ),
+      reconciliationRef: r.optStr("reconciliationRef"),
       metadata: value.metadata === undefined ? undefined : value.metadata
     }
   )
@@ -197,42 +211,36 @@ export function fromRpcToolExecutionRecoveryEvidence(
 export function fromRpcToolExecutionRecoveryDecisionRecord(
   value: JsonValue
 ): ToolExecutionRecoveryDecisionRecord {
-  if (!isRecord(value)) {
-    throw new Error("tool execution recovery decision must be an object")
-  }
+  const r = rpcRecord(value, "tool recovery decision", "tool execution recovery decision")
   const content = decodeToolResultContentPair(
-    value.content,
-    value.content_digest,
+    r.raw.content,
+    r.raw.content_digest,
     "tool recovery decision"
   )
   return withOptionalFields(
     {
-      id: expectString(value.id, "tool recovery decision.id"),
-      executionId: expectString(
-        value.execution_id,
-        "tool recovery decision.execution_id"
+      id: r.str("id"),
+      executionId: r.str("execution_id"),
+      recoveryRevision: r.num("recovery_revision"),
+      decision: expectListed(
+        r.raw.decision,
+        TOOL_RECOVERY_DECISIONS,
+        "tool recovery decision is invalid"
       ),
-      recoveryRevision: expectNumber(
-        value.recovery_revision,
-        "tool recovery decision.recovery_revision"
+      principalId: r.str("principal_id"),
+      reason: r.str("reason"),
+      idempotencyKey: r.str("idempotency_key"),
+      action: expectListed(
+        r.raw.action,
+        TOOL_RECOVERY_ACTIONS,
+        "tool recovery decision action is invalid"
       ),
-      decision: expectToolExecutionRecoveryDecision(value.decision),
-      principalId: expectString(
-        value.principal_id,
-        "tool recovery decision.principal_id"
-      ),
-      reason: expectString(value.reason, "tool recovery decision.reason"),
-      idempotencyKey: expectString(
-        value.idempotency_key,
-        "tool recovery decision.idempotency_key"
-      ),
-      action: expectToolExecutionRecoveryAction(value.action),
-      createdAt: expectNumber(value.created_at, "tool recovery decision.created_at")
+      createdAt: r.num("created_at")
     },
     {
       content: content?.content,
       contentDigest: content?.contentDigest,
-      error: value.error === null || value.error === undefined ? undefined : value.error
+      error: r.optJson("error")
     }
   )
 }
@@ -240,64 +248,49 @@ export function fromRpcToolExecutionRecoveryDecisionRecord(
 export function fromRpcToolExecutionApprovalDecisionRecord(
   value: JsonValue
 ): ToolExecutionApprovalDecisionRecord {
-  if (!isRecord(value)) {
-    throw new Error("tool execution approval decision must be an object")
-  }
-  const action = expectString(value.action, "tool approval decision.action")
+  const r = rpcRecord(value, "tool approval decision", "tool execution approval decision")
+  const action = r.str("action")
   if (action !== "turn_requeued") {
     throw new Error("tool approval decision action is invalid")
   }
   return {
-    id: expectString(value.id, "tool approval decision.id"),
-    executionId: expectString(
-      value.execution_id,
-      "tool approval decision.execution_id"
+    id: r.str("id"),
+    executionId: r.str("execution_id"),
+    approvalRevision: r.num("approval_revision"),
+    decision: expectListed(
+      r.raw.decision,
+      TOOL_APPROVAL_DECISIONS,
+      "tool approval decision is invalid"
     ),
-    approvalRevision: expectNumber(
-      value.approval_revision,
-      "tool approval decision.approval_revision"
-    ),
-    decision: expectToolExecutionApprovalDecision(value.decision),
-    principalId: expectString(
-      value.principal_id,
-      "tool approval decision.principal_id"
-    ),
-    reason: expectString(value.reason, "tool approval decision.reason"),
-    idempotencyKey: expectString(
-      value.idempotency_key,
-      "tool approval decision.idempotency_key"
-    ),
+    principalId: r.str("principal_id"),
+    reason: r.str("reason"),
+    idempotencyKey: r.str("idempotency_key"),
     action,
-    createdAt: expectNumber(value.created_at, "tool approval decision.created_at")
+    createdAt: r.num("created_at")
   }
 }
 
 export function fromRpcToolExecutionAttemptRecord(
   value: JsonValue
 ): ToolExecutionAttemptRecord {
-  if (!isRecord(value)) throw new Error("tool execution attempt must be an object")
+  const r = rpcRecord(value, "tool_attempt", "tool execution attempt")
   return withOptionalFields(
     {
-      id: expectString(value.id, "tool_attempt.id"),
-      executionId: expectString(value.execution_id, "tool_attempt.execution_id"),
-      sessionAttemptId: expectString(
-        value.session_attempt_id,
-        "tool_attempt.session_attempt_id"
+      id: r.str("id"),
+      executionId: r.str("execution_id"),
+      sessionAttemptId: r.str("session_attempt_id"),
+      jobId: r.str("job_id"),
+      workerId: r.str("worker_id"),
+      attemptNumber: r.num("attempt_number"),
+      state: expectListed(
+        r.raw.state,
+        TOOL_ATTEMPT_STATES,
+        "tool_execution_attempt.state is invalid"
       ),
-      jobId: expectString(value.job_id, "tool_attempt.job_id"),
-      workerId: expectString(value.worker_id, "tool_attempt.worker_id"),
-      attemptNumber: expectNumber(
-        value.attempt_number,
-        "tool_attempt.attempt_number"
-      ),
-      state: expectToolExecutionAttemptState(value.state),
-      startedAt: expectNumber(value.started_at, "tool_attempt.started_at"),
-      updatedAt: expectNumber(value.updated_at, "tool_attempt.updated_at")
+      startedAt: r.num("started_at"),
+      updatedAt: r.num("updated_at")
     },
-    {
-      error: value.error === null || value.error === undefined ? undefined : value.error,
-      finishedAt: optionalNumber(value.finished_at, "tool_attempt.finished_at")
-    }
+    { error: r.optJson("error"), finishedAt: r.optNum("finished_at") }
   )
 }
 
@@ -436,15 +429,19 @@ function toRpcToolActivityPresentation(
   value: ToolActivityPresentation
 ): ToolActivityPresentationWire {
   const normalized = normalizeToolActivityPresentation(value)
-  const details = normalized.details === undefined
-    ? null
-    : normalized.details.map((detail) => ({ ...detail })) as NonNullable<
-        ToolActivityPresentationWire["details"]
-      >
+  const details =
+    normalized.details === undefined
+      ? null
+      : (normalized.details.map((detail) => ({ ...detail })) as NonNullable<
+          ToolActivityPresentationWire["details"]
+        >)
   return {
     summary: normalized.summary,
     action: normalized.action ?? null,
-    targets: normalized.targets === undefined ? null : [...normalized.targets] as [string, ...string[]],
+    targets:
+      normalized.targets === undefined
+        ? null
+        : ([...normalized.targets] as [string, ...string[]]),
     details
   }
 }
@@ -453,65 +450,6 @@ export function toRpcListToolExecutionAttemptsRequest(
   request: ListToolExecutionAttemptsRequest
 ): ListToolExecutionAttemptsWire {
   return { execution_id: request.executionId }
-}
-
-function expectToolExecutionState(value: JsonValue | undefined): ToolExecutionState {
-  if (
-    value !== "running" && value !== "waiting" && value !== "retry_ready" &&
-    value !== "approved" && value !== "denied" &&
-    value !== "approval_required" && value !== "succeeded" &&
-    value !== "failed" && value !== "cancelled" &&
-    value !== "recovery_required"
-  ) {
-    throw new Error("tool_execution.state is invalid")
-  }
-  return value
-}
-
-function expectToolExecutionApprovalDecision(
-  value: JsonValue | undefined
-): ToolExecutionApprovalDecision {
-  if (value !== "approve_once" && value !== "deny") {
-    throw new Error("tool approval decision is invalid")
-  }
-  return value
-}
-
-function expectToolExecutionAttemptState(
-  value: JsonValue | undefined
-): ToolExecutionAttemptState {
-  if (
-    value !== "running" && value !== "suspended" && value !== "succeeded" && value !== "failed" &&
-    value !== "cancelled" && value !== "interrupted" &&
-    value !== "recovery_required"
-  ) {
-    throw new Error("tool_execution_attempt.state is invalid")
-  }
-  return value
-}
-
-function expectToolExecutionRecoveryDecision(
-  value: JsonValue | undefined
-): ToolExecutionRecoveryDecision {
-  if (
-    value !== "confirm_succeeded" && value !== "confirm_failed" &&
-    value !== "retry" && value !== "abandon_turn"
-  ) {
-    throw new Error("tool recovery decision is invalid")
-  }
-  return value
-}
-
-function expectToolExecutionRecoveryAction(
-  value: JsonValue | undefined
-): ToolExecutionRecoveryDecisionRecord["action"] {
-  if (
-    value !== "waiting_for_other_recovery" && value !== "turn_requeued" &&
-    value !== "turn_abandoned"
-  ) {
-    throw new Error("tool recovery decision action is invalid")
-  }
-  return value
 }
 
 const MAX_TOOL_RESULT_PARTS = 64
@@ -533,13 +471,12 @@ function encodeToolResultContentPair(
     throw new Error(`${name} content and contentDigest must be provided together`)
   }
   const normalized = validateToolResultContent(content, name)
-  const actual = toolResultContentDigest(normalized)
-  if (contentDigest !== actual) throw new Error(`${name} contentDigest is invalid`)
+  if (contentDigest !== toolResultContentDigest(normalized)) {
+    throw new Error(`${name} contentDigest is invalid`)
+  }
   const wire = normalized.map((part): ToolResultContentPartWire => {
     if (part.type === "text") return { type: part.type, text: part.text }
-    if (part.type === "json") {
-      return { type: part.type, value: toRpcJsonValue(part.value) }
-    }
+    if (part.type === "json") return { type: part.type, value: toRpcJsonValue(part.value) }
     return { type: part.type, ...toRpcResourceInputEvidence(part) }
   })
   return {
@@ -552,7 +489,9 @@ function decodeToolResultContentPair(
   content: JsonValue | undefined,
   contentDigest: JsonValue | undefined,
   name: string
-): { readonly content: readonly ToolResultContentPart[]; readonly contentDigest: string } | undefined {
+):
+  | { readonly content: readonly ToolResultContentPart[]; readonly contentDigest: string }
+  | undefined {
   const missingContent = content === null || content === undefined
   const missingDigest = contentDigest === null || contentDigest === undefined
   if (missingContent && missingDigest) return undefined

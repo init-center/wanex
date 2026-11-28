@@ -6,36 +6,44 @@ export function toRpcJsonValue(value: JsonValue): StorageRpcJsonValue {
   return value as StorageRpcJsonValue
 }
 
-export function toRpcJsonValueFromUnknown(value: unknown): StorageRpcJsonValue {
+function assertRpcJsonValue(value: unknown): void {
   if (
     value === null ||
     typeof value === "string" ||
     typeof value === "boolean"
   ) {
-    return value
+    return
   }
   if (typeof value === "number") {
     if (!Number.isFinite(value)) {
       throw new Error("storage RPC JSON numbers must be finite")
     }
-    return value
+    return
   }
   if (Array.isArray(value)) {
-    return value.map(toRpcJsonValueFromUnknown)
+    for (let index = 0; index < value.length; index += 1) {
+      assertRpcJsonValue(value[index])
+    }
+    return
   }
   if (typeof value === "object") {
     const prototype = Object.getPrototypeOf(value)
     if (prototype !== Object.prototype && prototype !== null) {
       throw new Error("storage RPC JSON objects must be plain objects")
     }
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [
-        key,
-        toRpcJsonValueFromUnknown(item)
-      ])
-    )
+    for (const key in value) {
+      if (Object.hasOwn(value, key)) {
+        assertRpcJsonValue((value as Record<string, unknown>)[key])
+      }
+    }
+    return
   }
   throw new Error(`value of type ${typeof value} is not storage RPC JSON`)
+}
+
+export function toRpcJsonValueFromUnknown(value: unknown): StorageRpcJsonValue {
+  assertRpcJsonValue(value)
+  return value as StorageRpcJsonValue
 }
 
 export function isRecord(value: unknown): value is Record<string, JsonValue> {
@@ -52,7 +60,7 @@ export function expectRecord(
   return value
 }
 
-export function expectOneOf<T extends string>(
+export function expectOneOf<const T extends string>(
   value: unknown,
   field: string,
   label: string,
@@ -162,4 +170,67 @@ export function withOptionalFields<T extends object>(
     }
   }
   return record
+}
+
+export interface RpcRecordReader {
+  readonly raw: Record<string, JsonValue>
+  str(key: string): string
+  num(key: string): number
+  bool(key: string): boolean
+  optStr(key: string): string | undefined
+  optNum(key: string): number | undefined
+  optBool(key: string): boolean | undefined
+  json(key: string): JsonValue
+  optJson(key: string): JsonValue | undefined
+  arr<T>(key: string, decode: (item: JsonValue, index: number) => T): T[]
+  optArr<T>(key: string, decode: (item: JsonValue, index: number) => T): T[] | undefined
+  strs(key: string): string[]
+  optStrs(key: string): readonly string[] | undefined
+  oneOf<const T extends string>(key: string, label: string, allowed: readonly T[]): T
+  optOneOf<const T extends string>(key: string, label: string, allowed: readonly T[]): T | undefined
+  field<T>(key: string, decode: (value: JsonValue) => T, label?: string): T
+  optField<T>(key: string, decode: (value: JsonValue) => T): T | undefined
+}
+
+export function rpcRecord(
+  value: unknown,
+  prefix: string,
+  objectLabel = prefix
+): RpcRecordReader {
+  const raw = expectRecord(value, objectLabel)
+  const name = (key: string): string => `${prefix}.${key}`
+  return {
+    raw,
+    str: (key) => expectString(raw[key], name(key)),
+    num: (key) => expectNumber(raw[key], name(key)),
+    bool: (key) => expectBoolean(raw[key], name(key)),
+    optStr: (key) => optionalString(raw[key], name(key)),
+    optNum: (key) => optionalNumber(raw[key], name(key)),
+    optBool: (key) =>
+      raw[key] === null || raw[key] === undefined
+        ? undefined
+        : expectBoolean(raw[key], name(key)),
+    json: (key) => expectJsonField(raw, key, name(key)),
+    optJson: (key) =>
+      raw[key] === null || raw[key] === undefined ? undefined : raw[key],
+    arr: (key, decode) => expectArray(raw[key], name(key)).map(decode),
+    optArr: (key, decode) =>
+      raw[key] === null || raw[key] === undefined
+        ? undefined
+        : expectArray(raw[key], name(key)).map(decode),
+    strs: (key) =>
+      expectArray(raw[key], name(key)).map((item, index) =>
+        expectString(item, `${name(key)}.${index}`)
+      ),
+    optStrs: (key) => expectOptionalStringArray(raw[key], name(key)),
+    oneOf: (key, label, allowed) => expectOneOf(raw[key], name(key), label, allowed),
+    optOneOf: (key, label, allowed) =>
+      raw[key] === null || raw[key] === undefined
+        ? undefined
+        : expectOneOf(raw[key], name(key), label, allowed),
+    field: (key, decode, label) =>
+      decode(expectJsonField(raw, key, label ?? name(key))),
+    optField: (key, decode) =>
+      raw[key] === null || raw[key] === undefined ? undefined : decode(raw[key])
+  }
 }

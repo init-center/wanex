@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import { canonicalJson } from "@wanex/protocol"
 import type { BackendShell } from "@wanex/assistant/backend"
 import {
   resolveSessionId,
@@ -160,7 +161,7 @@ function assistantRecoveryDecisionIdempotencyKey(
   reason: string
 ): string {
   const digest = createHash("sha256")
-    .update(stableJson({
+    .update(canonicalJson({
       operationId,
       recoveryId: input.recoveryId,
       expectedRecoveryRevision: input.expectedRecoveryRevision,
@@ -171,15 +172,6 @@ function assistantRecoveryDecisionIdempotencyKey(
     }))
     .digest("hex")
   return `assistant:recovery:${digest}`
-}
-
-function stableJson(value: unknown): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value)
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`
-  return `{${Object.entries(value as Readonly<Record<string, unknown>>)
-    .sort(([left], [right]) => left.localeCompare(right, "en"))
-    .map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`)
-    .join(",")}}`
 }
 
 function rejected(

@@ -1,33 +1,27 @@
-import {
-  type PrepareImageResourceRequest,
-  type PreparedImageResource,
-  type CleanupExpiredResourceTicketsRequest,
-  type DoctorReport,
-  type FileRecord,
-  type IngestResourceRequest,
-  type JsonValue,
-  type ListResourcesRequest,
-  type ResourceContentChunk,
-  type ResourceInputEvidence,
-  type ResourceProvenanceCause,
-  type ResourceProvenanceRecord,
-  type ResourceRecord,
-  type ResourceTicket,
-  type ResourceTicketCleanupReceipt
+import type {
+  PrepareImageResourceRequest,
+  PreparedImageResource,
+  CleanupExpiredResourceTicketsRequest,
+  DoctorReport,
+  FileRecord,
+  IngestResourceRequest,
+  JsonValue,
+  ListResourcesRequest,
+  ResourceContentChunk,
+  ResourceInputEvidence,
+  ResourceProvenanceCause,
+  ResourceProvenanceRecord,
+  ResourceRecord,
+  ResourceTicket,
+  ResourceTicketCleanupReceipt
 } from "@wanex/protocol"
 
 import {
-  assertArray,
-  expectBoolean,
-  expectNumber,
   expectResourceKind,
   expectResourceOrigin,
   expectResourceSource,
   expectResourceState,
-  expectString,
-  isRecord,
-  optionalNumber,
-  optionalString,
+  rpcRecord,
   toRpcJsonValue,
   withOptionalFields
 } from "./codec-helpers.js"
@@ -43,38 +37,45 @@ import type {
 } from "./generated/storage-rpc.js"
 import { digestCanonicalJson } from "./codec-canonical.js"
 
-export function toRpcPrepareImageResourceRequest(request: PrepareImageResourceRequest): PrepareImageResourceWire {
-  if (request.mode !== "normalize" && request.mode !== "preserve") throw new Error("invalid image preparation mode")
+const TICKET_CAPABILITIES = ["read", "write"] as const
+const DOCTOR_CHECK_STATES = ["ok", "warn", "error"] as const
+
+export function toRpcPrepareImageResourceRequest(
+  request: PrepareImageResourceRequest
+): PrepareImageResourceWire {
+  if (request.mode !== "normalize" && request.mode !== "preserve") {
+    throw new Error("invalid image preparation mode")
+  }
   return { resource: toRpcResourceInputEvidence(request.resource), mode: request.mode }
 }
 
 export function fromRpcPreparedImageResource(value: JsonValue): PreparedImageResource {
-  if (!isRecord(value)) throw new Error("prepared image must be an object")
-  const width = expectNumber(value.width, "prepared image.width")
-  const height = expectNumber(value.height, "prepared image.height")
+  const r = rpcRecord(value, "prepared image")
+  const width = r.num("width")
+  const height = r.num("height")
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) {
     throw new Error("prepared image dimensions must be positive integers")
   }
-  return { resource: fromRpcResourceRecord(value.resource ?? null), width, height,
-    transformed: expectBoolean(value.transformed, "prepared image.transformed") }
+  return {
+    resource: fromRpcResourceRecord(r.raw.resource ?? null),
+    width,
+    height,
+    transformed: r.bool("transformed")
+  }
 }
 
 export function fromRpcFileRecord(value: JsonValue): FileRecord {
-  if (!isRecord(value)) {
-    throw new Error("file record must be an object")
-  }
+  const r = rpcRecord(value, "file", "file record")
   return {
-    resourceId: expectString(value.resource_id, "file.resource_id"),
-    logicalPath: expectString(value.logical_path, "file.logical_path"),
-    sizeBytes: expectNumber(value.size_bytes, "file.size_bytes"),
-    sha256: expectString(value.sha256, "file.sha256"),
-    updatedAt: expectNumber(value.updated_at, "file.updated_at")
+    resourceId: r.str("resource_id"),
+    logicalPath: r.str("logical_path"),
+    sizeBytes: r.num("size_bytes"),
+    sha256: r.str("sha256"),
+    updatedAt: r.num("updated_at")
   }
 }
 
-export function toRpcIngestResourceRequest(
-  request: IngestResourceRequest
-): IngestResourceWire {
+export function toRpcIngestResourceRequest(request: IngestResourceRequest): IngestResourceWire {
   return {
     id: request.id ?? null,
     logical_path: request.logicalPath ?? null,
@@ -101,9 +102,7 @@ export function toRpcIngestResourceRequest(
   }
 }
 
-export function toRpcListResourcesRequest(
-  request: ListResourcesRequest
-): ListResourcesWire {
+export function toRpcListResourcesRequest(request: ListResourcesRequest): ListResourcesWire {
   return {
     kind: request.kind ?? null,
     origin: request.origin ?? null,
@@ -113,32 +112,29 @@ export function toRpcListResourcesRequest(
 }
 
 export function fromRpcResourceRecord(value: JsonValue): ResourceRecord {
-  if (!isRecord(value)) {
-    throw new Error("resource record must be an object")
-  }
-  const record = {
-    id: expectString(value.id, "resource.id"),
-    logicalPath: expectString(value.logical_path, "resource.logical_path"),
-    kind: expectResourceKind(value.kind, "resource.kind"),
-    origin: expectResourceOrigin(value.origin, "resource.origin"),
-    state: expectResourceState(value.state, "resource.state"),
-    sizeBytes: expectNumber(value.size_bytes, "resource.size_bytes"),
-    sha256: expectString(value.sha256, "resource.sha256"),
-    createdAt: expectNumber(value.created_at, "resource.created_at"),
-    updatedAt: expectNumber(value.updated_at, "resource.updated_at")
-  }
-  return withOptionalFields(record, {
-    mediaType: optionalString(value.media_type, "resource.media_type"),
-    label: optionalString(value.label, "resource.label"),
-    source:
-      value.source === null || value.source === undefined
-        ? undefined
-        : expectResourceSource(value.source),
-    metadata: value.metadata ?? undefined,
-    width: optionalNumber(value.width, "resource.width"),
-    height: optionalNumber(value.height, "resource.height"),
-    durationMs: optionalNumber(value.duration_ms, "resource.duration_ms")
-  })
+  const r = rpcRecord(value, "resource", "resource record")
+  return withOptionalFields(
+    {
+      id: r.str("id"),
+      logicalPath: r.str("logical_path"),
+      kind: expectResourceKind(r.raw.kind, "resource.kind"),
+      origin: expectResourceOrigin(r.raw.origin, "resource.origin"),
+      state: expectResourceState(r.raw.state, "resource.state"),
+      sizeBytes: r.num("size_bytes"),
+      sha256: r.str("sha256"),
+      createdAt: r.num("created_at"),
+      updatedAt: r.num("updated_at")
+    },
+    {
+      mediaType: r.optStr("media_type"),
+      label: r.optStr("label"),
+      source: r.optField("source", expectResourceSource),
+      metadata: r.optJson("metadata"),
+      width: r.optNum("width"),
+      height: r.optNum("height"),
+      durationMs: r.optNum("duration_ms")
+    }
+  )
 }
 
 export function toRpcResourceInputEvidence(
@@ -158,15 +154,15 @@ export function fromRpcResourceInputEvidence(
   value: JsonValue,
   name = "resource evidence"
 ): ResourceInputEvidence {
-  if (!isRecord(value)) throw new Error(`${name} must be an object`)
+  const r = rpcRecord(value, name)
   const evidence = withOptionalFields(
     {
-      resourceId: expectString(value.resource_id, `${name}.resource_id`),
-      sha256: expectString(value.sha256, `${name}.sha256`),
-      sizeBytes: expectNumber(value.size_bytes, `${name}.size_bytes`),
-      kind: expectResourceKind(value.kind, `${name}.kind`)
+      resourceId: r.str("resource_id"),
+      sha256: r.str("sha256"),
+      sizeBytes: r.num("size_bytes"),
+      kind: expectResourceKind(r.raw.kind, `${name}.kind`)
     },
-    { mediaType: optionalString(value.media_type, `${name}.media_type`) }
+    { mediaType: r.optStr("media_type") }
   )
   validateResourceInputEvidence(evidence)
   return evidence
@@ -200,42 +196,41 @@ export function toRpcListResourceProvenanceRequest(
   }
 }
 
-export function fromRpcResourceProvenanceRecord(
-  value: JsonValue
-): ResourceProvenanceRecord {
-  if (!isRecord(value)) throw new Error("resource provenance must be an object")
-  assertArray(value.input_resources, "resource provenance.input_resources")
+export function fromRpcResourceProvenanceRecord(value: JsonValue): ResourceProvenanceRecord {
+  const r = rpcRecord(value, "resource provenance")
   const resource = fromRpcResourceInputEvidence(
-    value.resource ?? null,
+    r.raw.resource ?? null,
     "resource provenance.resource"
   )
-  const cause = fromRpcResourceProvenanceCause(value.cause ?? null)
-  const inputResources = value.input_resources.map((input, index) =>
+  const cause = fromRpcResourceProvenanceCause(r.raw.cause ?? null)
+  const inputResources = r.arr("input_resources", (input, index) =>
     fromRpcResourceInputEvidence(input, `resource provenance.input_resources.${index}`)
   )
   assertUniqueResourceEvidence(inputResources, "resource provenance inputs")
-  const digest = expectString(value.digest, "resource provenance.digest")
-  const actualDigest = resourceProvenanceDigest({ resource, cause, inputResources })
-  if (digest !== actualDigest) throw new Error("resource provenance digest is invalid")
-  const id = expectString(value.id, "resource provenance.id")
-  if (id !== `rprov_${digest}`) throw new Error("resource provenance id is invalid")
-  return {
-    id,
-    resource,
-    cause,
-    inputResources,
-    digest,
-    createdAt: expectNumber(value.created_at, "resource provenance.created_at")
+  const digest = r.str("digest")
+  if (digest !== resourceProvenanceDigest({ resource, cause, inputResources })) {
+    throw new Error("resource provenance digest is invalid")
   }
+  const id = r.str("id")
+  if (id !== `rprov_${digest}`) throw new Error("resource provenance id is invalid")
+  return { id, resource, cause, inputResources, digest, createdAt: r.num("created_at") }
 }
 
-function toRpcResourceProvenanceCause(
-  cause: ResourceProvenanceCause
-): ResourceProvenanceCauseWire {
-  if (cause.kind === "image_normalization") return { kind: cause.kind,
-    normalization_key: requireNonEmpty(cause.normalizationKey, "normalizationKey"), policy: requireNonEmpty(cause.policy, "policy") }
-  if (cause.kind === "provider_output") return { kind: cause.kind,
-    invocation_id: requireNonEmpty(cause.invocationId, "invocationId"), part_id: requireNonEmpty(cause.partId, "partId") }
+function toRpcResourceProvenanceCause(cause: ResourceProvenanceCause): ResourceProvenanceCauseWire {
+  if (cause.kind === "image_normalization") {
+    return {
+      kind: cause.kind,
+      normalization_key: requireNonEmpty(cause.normalizationKey, "normalizationKey"),
+      policy: requireNonEmpty(cause.policy, "policy")
+    }
+  }
+  if (cause.kind === "provider_output") {
+    return {
+      kind: cause.kind,
+      invocation_id: requireNonEmpty(cause.invocationId, "invocationId"),
+      part_id: requireNonEmpty(cause.partId, "partId")
+    }
+  }
   if (cause.kind === "media_generation") {
     return { kind: cause.kind, operation_id: requireNonEmpty(cause.operationId, "operationId") }
   }
@@ -243,9 +238,11 @@ function toRpcResourceProvenanceCause(
     const fields = {
       description_key: requireNonEmpty(cause.descriptionKey, "descriptionKey"),
       endpoint_digest: requireNonEmpty(cause.endpointDigest, "endpointDigest"),
-      prompt_version: requireNonEmpty(cause.promptVersion, "promptVersion"),
+      prompt_version: requireNonEmpty(cause.promptVersion, "promptVersion")
     }
-    return cause.kind === "image_question" ? { ...fields, kind: cause.kind, question_digest: cause.questionDigest, scope_key: cause.scopeKey } : { ...fields, kind: cause.kind }
+    return cause.kind === "image_question"
+      ? { ...fields, kind: cause.kind, question_digest: cause.questionDigest, scope_key: cause.scopeKey }
+      : { ...fields, kind: cause.kind }
   }
   return {
     kind: cause.kind,
@@ -258,40 +255,52 @@ function toRpcResourceProvenanceCause(
 }
 
 function fromRpcResourceProvenanceCause(value: JsonValue): ResourceProvenanceCause {
-  if (!isRecord(value)) throw new Error("resource provenance cause must be an object")
-  if (value.kind === "image_normalization") return { kind: value.kind,
-    normalizationKey: requireNonEmpty(expectString(value.normalization_key, "cause.normalization_key"), "normalization_key"),
-    policy: requireNonEmpty(expectString(value.policy, "cause.policy"), "policy") }
-  if (value.kind === "provider_output") return { kind: value.kind,
-    invocationId: requireNonEmpty(expectString(value.invocation_id, "cause.invocation_id"), "invocation_id"),
-    partId: requireNonEmpty(expectString(value.part_id, "cause.part_id"), "part_id") }
-  if (value.kind === "media_generation") {
+  const r = rpcRecord(value, "cause", "resource provenance cause")
+  if (r.raw.kind === "image_normalization") {
     return {
-      kind: value.kind,
-      operationId: requireNonEmpty(
-        expectString(value.operation_id, "resource provenance cause.operation_id"),
-        "operation_id"
-      )
+      kind: r.raw.kind,
+      normalizationKey: requireNonEmpty(r.str("normalization_key"), "normalization_key"),
+      policy: requireNonEmpty(r.str("policy"), "policy")
     }
   }
-  if (value.kind === "image_description" || value.kind === "image_question") {
+  if (r.raw.kind === "provider_output") {
+    return {
+      kind: r.raw.kind,
+      invocationId: requireNonEmpty(r.str("invocation_id"), "invocation_id"),
+      partId: requireNonEmpty(r.str("part_id"), "part_id")
+    }
+  }
+  if (r.raw.kind === "media_generation") {
+    return {
+      kind: r.raw.kind,
+      operationId: requireNonEmpty(r.str("operation_id"), "operation_id")
+    }
+  }
+  if (r.raw.kind === "image_description" || r.raw.kind === "image_question") {
     const fields = {
-      descriptionKey: requireNonEmpty(expectString(value.description_key, "cause.description_key"), "description_key"),
-      endpointDigest: requireNonEmpty(expectString(value.endpoint_digest, "cause.endpoint_digest"), "endpoint_digest"),
-      promptVersion: requireNonEmpty(expectString(value.prompt_version, "cause.prompt_version"), "prompt_version"),
+      descriptionKey: requireNonEmpty(r.str("description_key"), "description_key"),
+      endpointDigest: requireNonEmpty(r.str("endpoint_digest"), "endpoint_digest"),
+      promptVersion: requireNonEmpty(r.str("prompt_version"), "prompt_version")
     }
-    return value.kind === "image_question" ? { ...fields, kind: value.kind, questionDigest: expectString(value.question_digest, "cause.question_digest"), scopeKey: expectString(value.scope_key, "cause.scope_key") } : { ...fields, kind: value.kind }
+    return r.raw.kind === "image_question"
+      ? {
+          ...fields,
+          kind: r.raw.kind,
+          questionDigest: r.str("question_digest"),
+          scopeKey: r.str("scope_key")
+        }
+      : { ...fields, kind: r.raw.kind }
   }
-  if (value.kind !== "tool_execution") {
+  if (r.raw.kind !== "tool_execution") {
     throw new Error("resource provenance cause kind is invalid")
   }
   return {
-    kind: value.kind,
-    executionId: requireNonEmpty(expectString(value.execution_id, "cause.execution_id"), "execution_id"),
-    sessionId: requireNonEmpty(expectString(value.session_id, "cause.session_id"), "session_id"),
-    turnId: requireNonEmpty(expectString(value.turn_id, "cause.turn_id"), "turn_id"),
-    sourceMessageId: requireNonEmpty(expectString(value.source_message_id, "cause.source_message_id"), "source_message_id"),
-    toolCallId: requireNonEmpty(expectString(value.tool_call_id, "cause.tool_call_id"), "tool_call_id")
+    kind: r.raw.kind,
+    executionId: requireNonEmpty(r.str("execution_id"), "execution_id"),
+    sessionId: requireNonEmpty(r.str("session_id"), "session_id"),
+    turnId: requireNonEmpty(r.str("turn_id"), "turn_id"),
+    sourceMessageId: requireNonEmpty(r.str("source_message_id"), "source_message_id"),
+    toolCallId: requireNonEmpty(r.str("tool_call_id"), "tool_call_id")
   }
 }
 
@@ -322,15 +331,21 @@ export function resourceInputEvidenceJson(
 function resourceProvenanceCauseJson(
   cause: ResourceProvenanceCause
 ): Readonly<Record<string, JsonValue>> {
-  if (cause.kind === "image_normalization") return { kind: cause.kind, normalizationKey: cause.normalizationKey, policy: cause.policy }
-  if (cause.kind === "provider_output") return { kind: cause.kind, invocationId: cause.invocationId, partId: cause.partId }
+  if (cause.kind === "image_normalization") {
+    return { kind: cause.kind, normalizationKey: cause.normalizationKey, policy: cause.policy }
+  }
+  if (cause.kind === "provider_output") {
+    return { kind: cause.kind, invocationId: cause.invocationId, partId: cause.partId }
+  }
   if (cause.kind === "image_description" || cause.kind === "image_question") {
     return {
       kind: cause.kind,
       descriptionKey: cause.descriptionKey,
       endpointDigest: cause.endpointDigest,
       promptVersion: cause.promptVersion,
-      ...(cause.kind === "image_question" ? { questionDigest: cause.questionDigest, scopeKey: cause.scopeKey } : {})
+      ...(cause.kind === "image_question"
+        ? { questionDigest: cause.questionDigest, scopeKey: cause.scopeKey }
+        : {})
     }
   }
   return cause.kind === "media_generation"
@@ -373,110 +388,60 @@ function requireNonEmpty(value: string, name: string): string {
   return value
 }
 
-export function fromRpcResourceContentChunk(
-  value: JsonValue
-): ResourceContentChunk {
-  if (!isRecord(value)) {
-    throw new Error("resource content chunk must be an object")
-  }
-  const contentBase64 = expectString(
-    value.content_base64,
-    "resource content chunk.content_base64"
-  )
-  const eof = value.eof
-  if (typeof eof !== "boolean") {
-    throw new Error("resource content chunk.eof must be a boolean")
-  }
+export function fromRpcResourceContentChunk(value: JsonValue): ResourceContentChunk {
+  const r = rpcRecord(value, "resource content chunk")
   return {
-    resourceId: expectString(
-      value.resource_id,
-      "resource content chunk.resource_id"
-    ),
-    sha256: expectString(value.sha256, "resource content chunk.sha256"),
-    totalSizeBytes: expectNumber(
-      value.total_size_bytes,
-      "resource content chunk.total_size_bytes"
-    ),
-    offset: expectNumber(value.offset, "resource content chunk.offset"),
-    content: Uint8Array.from(Buffer.from(contentBase64, "base64")),
-    eof
+    resourceId: r.str("resource_id"),
+    sha256: r.str("sha256"),
+    totalSizeBytes: r.num("total_size_bytes"),
+    offset: r.num("offset"),
+    content: Uint8Array.from(Buffer.from(r.str("content_base64"), "base64")),
+    eof: r.bool("eof")
   }
 }
 
 export function fromRpcResourceTicket(value: JsonValue): ResourceTicket {
-  if (!isRecord(value)) {
-    throw new Error("resource ticket must be an object")
-  }
-  const capability = expectString(
-    value.capability,
-    "ticket.capability"
-  ) as ResourceTicket["capability"]
-  if (capability !== "read" && capability !== "write") {
-    throw new Error(`invalid ticket capability: ${capability}`)
-  }
-  const record = {
-    id: expectString(value.id, "ticket.id"),
-    principalId: expectString(value.principal_id, "ticket.principal_id"),
-    resourceId: expectString(value.resource_id, "ticket.resource_id"),
-    capability,
-    expiresAt: expectNumber(value.expires_at, "ticket.expires_at")
-  }
-  return withOptionalFields(record, {
-    revokedAt:
-      value.revoked_at === null || value.revoked_at === undefined
-        ? undefined
-        : expectNumber(value.revoked_at, "ticket.revoked_at")
-  })
+  const r = rpcRecord(value, "ticket", "resource ticket")
+  return withOptionalFields(
+    {
+      id: r.str("id"),
+      principalId: r.str("principal_id"),
+      resourceId: r.str("resource_id"),
+      capability: r.oneOf("capability", "ticket capability", TICKET_CAPABILITIES),
+      expiresAt: r.num("expires_at")
+    },
+    { revokedAt: r.optNum("revoked_at") }
+  )
 }
 
 export function toRpcCleanupExpiredResourceTicketsRequest(
   request: CleanupExpiredResourceTicketsRequest
 ): CleanupExpiredResourceTicketsWire {
-  return {
-    now_ms: request.nowMs ?? null,
-    limit: request.limit ?? null
-  }
+  return { now_ms: request.nowMs ?? null, limit: request.limit ?? null }
 }
 
 export function fromRpcResourceTicketCleanupReceipt(
   value: JsonValue
 ): ResourceTicketCleanupReceipt {
-  if (!isRecord(value)) {
-    throw new Error("resource ticket cleanup receipt must be an object")
-  }
-  assertArray(value.revoked_ticket_ids, "resource cleanup revoked_ticket_ids")
+  const r = rpcRecord(value, "resource cleanup", "resource ticket cleanup receipt")
   return {
-    revokedCount: expectNumber(
-      value.revoked_count,
-      "resource cleanup revoked_count"
-    ),
-    revokedTicketIds: value.revoked_ticket_ids.map((id) =>
-      expectString(id, "resource cleanup revoked_ticket_ids[]")
-    ),
-    nowMs: expectNumber(value.now_ms, "resource cleanup now_ms")
+    revokedCount: r.num("revoked_count"),
+    revokedTicketIds: r.strs("revoked_ticket_ids"),
+    nowMs: r.num("now_ms")
   }
 }
 
 export function fromRpcDoctorReport(value: JsonValue): DoctorReport {
-  if (!isRecord(value)) {
-    throw new Error("doctor report must be an object")
-  }
-  assertArray(value.checks, "doctor.checks")
+  const r = rpcRecord(value, "doctor", "doctor report")
   return {
-    storePath: expectString(value.store_path, "doctor.store_path"),
-    schemaVersion: expectNumber(value.schema_version, "doctor.schema_version"),
-    checks: value.checks.map((check) => {
-      if (!isRecord(check)) {
-        throw new Error("doctor check must be an object")
-      }
-      const state = expectString(check.state, "doctor.check.state")
-      if (state !== "ok" && state !== "warn" && state !== "error") {
-        throw new Error(`invalid doctor check state: ${state}`)
-      }
+    storePath: r.str("store_path"),
+    schemaVersion: r.num("schema_version"),
+    checks: r.arr("checks", (check) => {
+      const c = rpcRecord(check, "doctor.check", "doctor check")
       return {
-        name: expectString(check.name, "doctor.check.name"),
-        state,
-        message: expectString(check.message, "doctor.check.message")
+        name: c.str("name"),
+        state: c.oneOf("state", "doctor check state", DOCTOR_CHECK_STATES),
+        message: c.str("message")
       }
     })
   }

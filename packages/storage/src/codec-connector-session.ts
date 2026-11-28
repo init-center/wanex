@@ -1,22 +1,20 @@
-import {
-  type ConnectorSessionRecord,
-  type FinishConnectorSessionRequest,
-  type HeartbeatConnectorSessionRequest,
-  type JsonValue,
-  type ListConnectorSessionsRequest,
-  type StartConnectorSessionRequest
+import type {
+  ConnectorSessionRecord,
+  FinishConnectorSessionRequest,
+  HeartbeatConnectorSessionRequest,
+  JsonValue,
+  ListConnectorSessionsRequest,
+  StartConnectorSessionRequest
 } from "@wanex/protocol"
 
-import {
-  expectNumber,
-  expectString,
-  isRecord,
-  optionalNumber,
-  withOptionalFields
-} from "./codec-helpers.js"
+import { rpcRecord, toRpcJsonValue, withOptionalFields } from "./codec-helpers.js"
 import { expectConnectorSessionState } from "./codec-connector-enums.js"
-import { toRpcJsonValue } from "./codec-common.js"
-import type { FinishConnectorSessionWire, HeartbeatConnectorSessionWire, ListConnectorSessionsWire, StartConnectorSessionWire } from "./generated/storage-rpc.js"
+import type {
+  FinishConnectorSessionWire,
+  HeartbeatConnectorSessionWire,
+  ListConnectorSessionsWire,
+  StartConnectorSessionWire
+} from "./generated/storage-rpc.js"
 
 export function toRpcStartConnectorSessionRequest(
   request: StartConnectorSessionRequest
@@ -70,34 +68,24 @@ export function toRpcListConnectorSessionsRequest(
   }
 }
 
-export function fromRpcConnectorSessionRecord(
-  value: JsonValue
-): ConnectorSessionRecord {
-  if (!isRecord(value)) {
-    throw new Error("connector session must be an object")
-  }
+export function fromRpcConnectorSessionRecord(value: JsonValue): ConnectorSessionRecord {
+  const r = rpcRecord(value, "connector_session", "connector session")
   return withOptionalFields(
     {
-      id: expectString(value.id, "connector_session.id"),
-      connectorId: expectString(value.connector_id, "connector_session.connector_id"),
-      credentialId: expectString(
-        value.credential_id,
-        "connector_session.credential_id"
-      ),
-      state: expectConnectorSessionState(value.state),
-      ownerId: expectString(value.owner_id, "connector_session.owner_id"),
-      leaseToken: expectString(value.lease_token, "connector_session.lease_token"),
-      leaseExpiresAt: expectNumber(
-        value.lease_expires_at,
-        "connector_session.lease_expires_at"
-      ),
-      createdAt: expectNumber(value.created_at, "connector_session.created_at"),
-      updatedAt: expectNumber(value.updated_at, "connector_session.updated_at")
+      id: r.str("id"),
+      connectorId: r.str("connector_id"),
+      credentialId: r.str("credential_id"),
+      state: expectConnectorSessionState(r.raw.state),
+      ownerId: r.str("owner_id"),
+      leaseToken: r.str("lease_token"),
+      leaseExpiresAt: r.num("lease_expires_at"),
+      createdAt: r.num("created_at"),
+      updatedAt: r.num("updated_at")
     },
     {
-      metadata: value.metadata ?? undefined,
-      lastError: value.last_error ?? undefined,
-      finishedAt: optionalNumber(value.finished_at, "connector_session.finished_at")
+      metadata: r.optJson("metadata"),
+      lastError: r.optJson("last_error"),
+      finishedAt: r.optNum("finished_at")
     }
   )
 }

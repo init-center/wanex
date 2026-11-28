@@ -5,16 +5,7 @@ import type {
   PlanProposalRecord
 } from "@wanex/protocol"
 
-import {
-  expectArray,
-  expectJsonField,
-  expectNumber,
-  expectString,
-  isRecord,
-  optionalNumber,
-  optionalString,
-  withOptionalFields
-} from "./codec-helpers.js"
+import { rpcRecord, withOptionalFields } from "./codec-helpers.js"
 import { fromRpcSubmitSessionTurnReceipt } from "./codec-session-input-records.js"
 import {
   expectPlanProposalOperationKind,
@@ -27,45 +18,28 @@ import {
   planStepFromJson
 } from "./codec-plan-values.js"
 
-export function fromRpcPlanProposalRecord(
-  value: JsonValue
-): PlanProposalRecord {
-  if (!isRecord(value)) {
-    throw new Error("plan proposal must be an object")
-  }
+const PLAN_ACTOR_KINDS = ["human"] as const
+
+export function fromRpcPlanProposalRecord(value: JsonValue): PlanProposalRecord {
+  const r = rpcRecord(value, "plan_proposal", "plan proposal")
   return withOptionalFields(
     {
-      id: expectString(value.id, "plan_proposal.id"),
-      principalId: expectString(
-        value.principal_id,
-        "plan_proposal.principal_id"
-      ),
-      revision: expectNumber(value.revision, "plan_proposal.revision"),
-      source: planSourceFromJson(
-        expectJsonField(value, "source", "plan_proposal.source")
-      ),
-      generation: planGenerationFromJson(
-        expectJsonField(value, "generation", "plan_proposal.generation")
-      ),
-      title: expectString(value.title, "plan_proposal.title"),
-      summary: expectString(value.summary, "plan_proposal.summary"),
-      steps: expectArray(value.steps, "plan_proposal.steps").map(
-        planStepFromJson
-      ),
-      references: expectArray(
-        value.references,
-        "plan_proposal.references"
-      ).map(planReferenceFromJson),
-      state: expectPlanProposalState(value.state, "plan_proposal.state"),
-      createdAt: expectNumber(value.created_at, "plan_proposal.created_at"),
-      updatedAt: expectNumber(value.updated_at, "plan_proposal.updated_at")
+      id: r.str("id"),
+      principalId: r.str("principal_id"),
+      revision: r.num("revision"),
+      source: r.field("source", planSourceFromJson),
+      generation: r.field("generation", planGenerationFromJson),
+      title: r.str("title"),
+      summary: r.str("summary"),
+      steps: r.arr("steps", planStepFromJson),
+      references: r.arr("references", planReferenceFromJson),
+      state: expectPlanProposalState(r.raw.state, "plan_proposal.state"),
+      createdAt: r.num("created_at"),
+      updatedAt: r.num("updated_at")
     },
     {
-      execution: optionalPlanExecution(
-        value.execution,
-        "plan_proposal.execution"
-      ),
-      decidedAt: optionalNumber(value.decided_at, "plan_proposal.decided_at")
+      execution: optionalPlanExecution(r.raw.execution, "plan_proposal.execution"),
+      decidedAt: r.optNum("decided_at")
     }
   )
 }
@@ -73,74 +47,40 @@ export function fromRpcPlanProposalRecord(
 export function fromRpcPlanProposalOperationRecord(
   value: JsonValue
 ): PlanProposalOperationRecord {
-  if (!isRecord(value)) {
-    throw new Error("plan proposal operation must be an object")
-  }
-  const actorKind = expectString(
-    value.actor_kind,
-    "plan_proposal_operation.actor_kind"
-  )
-  if (actorKind !== "human") {
-    throw new Error(`invalid plan proposal actor kind: ${actorKind}`)
-  }
+  const r = rpcRecord(value, "plan_proposal_operation", "plan proposal operation")
   return withOptionalFields(
     {
-      id: expectString(value.id, "plan_proposal_operation.id"),
-      proposalId: expectString(
-        value.proposal_id,
-        "plan_proposal_operation.proposal_id"
-      ),
+      id: r.str("id"),
+      proposalId: r.str("proposal_id"),
       operation: expectPlanProposalOperationKind(
-        value.operation,
+        r.raw.operation,
         "plan_proposal_operation.operation"
       ),
       actor: {
-        kind: actorKind,
-        id: expectString(value.actor_id, "plan_proposal_operation.actor_id")
+        kind: r.oneOf("actor_kind", "plan proposal actor kind", PLAN_ACTOR_KINDS),
+        id: r.str("actor_id")
       },
-      fromState: expectPlanProposalState(
-        value.from_state,
-        "plan_proposal_operation.from_state"
-      ),
-      toState: expectPlanProposalState(
-        value.to_state,
-        "plan_proposal_operation.to_state"
-      ),
-      fromRevision: expectNumber(
-        value.from_revision,
-        "plan_proposal_operation.from_revision"
-      ),
-      toRevision: expectNumber(
-        value.to_revision,
-        "plan_proposal_operation.to_revision"
-      ),
-      createdAt: expectNumber(
-        value.created_at,
-        "plan_proposal_operation.created_at"
-      )
+      fromState: expectPlanProposalState(r.raw.from_state, "plan_proposal_operation.from_state"),
+      toState: expectPlanProposalState(r.raw.to_state, "plan_proposal_operation.to_state"),
+      fromRevision: r.num("from_revision"),
+      toRevision: r.num("to_revision"),
+      createdAt: r.num("created_at")
     },
     {
-      content: optionalPlanContent(
-        value.content,
-        "plan_proposal_operation.content"
-      ),
-      reason: optionalString(value.reason, "plan_proposal_operation.reason")
+      content: optionalPlanContent(r.raw.content, "plan_proposal_operation.content"),
+      reason: r.optStr("reason")
     }
   )
 }
 
-export function fromRpcExecuteApprovedPlanReceipt(
-  value: JsonValue
-): ExecuteApprovedPlanReceipt {
-  if (!isRecord(value)) {
-    throw new Error("execute approved plan receipt must be an object")
-  }
+export function fromRpcExecuteApprovedPlanReceipt(value: JsonValue): ExecuteApprovedPlanReceipt {
+  const r = rpcRecord(value, "execute approved plan", "execute approved plan receipt")
   return {
-    proposal: fromRpcPlanProposalRecord(
-      expectJsonField(value, "proposal", "execute approved plan proposal")
-    ),
-    submission: fromRpcSubmitSessionTurnReceipt(
-      expectJsonField(value, "submission", "execute approved plan submission")
+    proposal: r.field("proposal", fromRpcPlanProposalRecord, "execute approved plan proposal"),
+    submission: r.field(
+      "submission",
+      fromRpcSubmitSessionTurnReceipt,
+      "execute approved plan submission"
     )
   }
 }

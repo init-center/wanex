@@ -88,9 +88,14 @@ import type {
   SurfaceClientCommandEnvelope,
   SurfaceClientRequestOptions,
 } from "./contracts.js";
-import { dispatchTyped, invalidDescriptorResult } from "./transport.js";
+import {
+  dispatchTyped,
+  invalidDescriptorResult,
+  isPrevalidatedSurfaceTransport,
+} from "./transport.js";
 
 export function createSurfaceClient(transport: SurfaceClientTransport): SurfaceClient {
+  const prevalidated = isPrevalidatedSurfaceTransport(transport);
   const events = createSurfaceClientEventFactory(Date.now);
   const send = <T>(
     command: SurfaceCommand,
@@ -105,7 +110,7 @@ export function createSurfaceClient(transport: SurfaceClientTransport): SurfaceC
     async descriptor() {
       try {
         const descriptor = await transport.descriptor();
-        return isSurfaceDescriptor(descriptor)
+        return prevalidated || isSurfaceDescriptor(descriptor)
           ? { ok: true, value: descriptor }
           : invalidDescriptorResult();
       } catch (error) {
@@ -442,7 +447,7 @@ export function createSurfaceClient(transport: SurfaceClientTransport): SurfaceC
     async readSurfaceEvents(request) {
       try {
         const page = await transport.readSurfaceEvents(request);
-        return isSurfaceEventPage(page)
+        return prevalidated || isSurfaceEventPage(page)
           ? { ok: true, ...page }
           : { ok: false, error: invalidTransportResponseError() };
       } catch (error) {
@@ -455,7 +460,7 @@ export function createSurfaceClient(transport: SurfaceClientTransport): SurfaceC
     subscribeSurfaceEvents(listener) {
       try {
         return transport.subscribeSurfaceEvents((event) => {
-          if (!isSurfaceEvent(event)) return;
+          if (!prevalidated && !isSurfaceEvent(event)) return;
           try {
             listener(event);
           } catch {

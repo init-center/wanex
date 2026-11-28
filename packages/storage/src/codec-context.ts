@@ -14,11 +14,9 @@ import type {
   PruneContextEpochsRequest
 } from "@wanex/protocol"
 import {
-  expectBoolean,
   expectNumber,
-  expectString,
   isRecord,
-  optionalString,
+  rpcRecord,
   toRpcJsonValue,
   toRpcJsonValueFromUnknown,
   withOptionalFields
@@ -35,6 +33,17 @@ import type {
   MarkContextEpochOutputObservedWire,
   PruneContextEpochsWire
 } from "./generated/storage-rpc.js"
+
+const GENERATION_STATES = [
+  "prepared",
+  "dispatched",
+  "output_observed",
+  "succeeded",
+  "failed_before_output",
+  "rejected",
+  "cancelled",
+  "ambiguous"
+] as const satisfies readonly ContextSummaryGenerationState[]
 
 export function toRpcBeginContextEpochRequest(
   request: BeginContextEpochRequest
@@ -72,10 +81,7 @@ export function toRpcMarkContextEpochDispatchedRequest(
 export function toRpcMarkContextEpochOutputObservedRequest(
   request: MarkContextEpochOutputObservedRequest
 ): MarkContextEpochOutputObservedWire {
-  return {
-    ...mutationIdentity(request),
-    generation_attempt: request.generationAttempt
-  }
+  return { ...mutationIdentity(request), generation_attempt: request.generationAttempt }
 }
 
 export function toRpcFinishContextEpochGenerationRequest(
@@ -85,7 +91,10 @@ export function toRpcFinishContextEpochGenerationRequest(
     ...mutationIdentity(request),
     generation_attempt: request.generationAttempt,
     outcome: request.outcome,
-    retryable: request.outcome === "failed_before_output" || request.outcome === "rejected" ? request.retryable : null,
+    retryable:
+      request.outcome === "failed_before_output" || request.outcome === "rejected"
+        ? request.retryable
+        : null,
     summary: request.summary ?? null,
     summary_digest: request.summaryDigest ?? null,
     usage: toRpcJsonValueFromUnknown(request.usage ?? null),
@@ -118,10 +127,7 @@ export function toRpcPruneContextEpochsRequest(
 export function toRpcListContextEpochsRequest(
   request: ListContextEpochsRequest
 ): ListContextEpochsWire {
-  return {
-    session_id: request.sessionId,
-    state: request.state ?? null
-  }
+  return { session_id: request.sessionId, state: request.state ?? null }
 }
 
 export function toRpcGetActiveContextEpochRequest(
@@ -131,107 +137,60 @@ export function toRpcGetActiveContextEpochRequest(
 }
 
 export function fromRpcContextEpochRecord(value: JsonValue): ContextEpochRecord {
-  if (!isRecord(value)) {
-    throw new Error("context epoch must be an object")
-  }
-  const record = {
-    id: expectString(value.id, "context_epoch.id"),
-    sessionId: expectString(value.session_id, "context_epoch.session_id"),
-    jobId: expectString(value.job_id, "context_epoch.job_id"),
-    state: expectContextEpochState(value.state),
-    generationState: expectGenerationState(value.generation_state),
-    generationAttempt: expectNumber(
-      value.generation_attempt,
-      "context_epoch.generation_attempt"
-    ),
-    maxProviderAttempts: expectNumber(
-      value.max_provider_attempts,
-      "context_epoch.max_provider_attempts"
-    ),
-    sourceHeadSequence: expectNumber(
-      value.source_head_sequence,
-      "context_epoch.source_head_sequence"
-    ),
-    sourceHeadMessageId: expectString(
-      value.source_head_message_id,
-      "context_epoch.source_head_message_id"
-    ),
-    cutSequence: expectNumber(value.cut_sequence, "context_epoch.cut_sequence"),
-    cutMessageId: expectString(
-      value.cut_message_id,
-      "context_epoch.cut_message_id"
-    ),
-    retainedFromSequence: expectNumber(
-      value.retained_from_sequence,
-      "context_epoch.retained_from_sequence"
-    ),
-    retainedFromMessageId: expectString(
-      value.retained_from_message_id,
-      "context_epoch.retained_from_message_id"
-    ),
-    sourceDigest: expectString(value.source_digest, "context_epoch.source_digest"),
-    policy: value.policy ?? null,
-    policyDigest: expectString(value.policy_digest, "context_epoch.policy_digest"),
-    modelEndpoint: readModelEndpointExecutionBinding(
-      value.model_endpoint,
-      "context_epoch.model_endpoint"
-    ),
-    requestDigest: expectString(
-      value.request_digest,
-      "context_epoch.request_digest"
-    ),
-    tokenEstimateBefore: expectNumber(
-      value.token_estimate_before,
-      "context_epoch.token_estimate_before"
-    ),
-    tokenEstimateAfter: expectNumber(
-      value.token_estimate_after,
-      "context_epoch.token_estimate_after"
-    ),
-    tokenSavings: expectNumber(value.token_savings, "context_epoch.token_savings"),
-    createdAt: expectNumber(value.created_at, "context_epoch.created_at"),
-    updatedAt: expectNumber(value.updated_at, "context_epoch.updated_at")
-  }
-  return withOptionalFields(record, {
-    previousEpochId: optionalString(
-      value.previous_epoch_id,
-      "context_epoch.previous_epoch_id"
-    ),
-    previousSummaryDigest: optionalString(
-      value.previous_summary_digest,
-      "context_epoch.previous_summary_digest"
-    ),
-    summary: optionalString(value.summary, "context_epoch.summary"),
-    summaryDigest: optionalString(
-      value.summary_digest,
-      "context_epoch.summary_digest"
-    ),
-    usage: contextSummaryUsage(value.usage),
-    error: value.error ?? undefined,
-    activatedAt: optionalNumber(value.activated_at, "context_epoch.activated_at"),
-    finishedAt: optionalNumber(value.finished_at, "context_epoch.finished_at")
-  })
+  const r = rpcRecord(value, "context_epoch", "context epoch")
+  return withOptionalFields(
+    {
+      id: r.str("id"),
+      sessionId: r.str("session_id"),
+      jobId: r.str("job_id"),
+      state: expectContextEpochState(r.raw.state),
+      generationState: r.oneOf(
+        "generation_state",
+        "context summary generation state",
+        GENERATION_STATES
+      ),
+      generationAttempt: r.num("generation_attempt"),
+      maxProviderAttempts: r.num("max_provider_attempts"),
+      sourceHeadSequence: r.num("source_head_sequence"),
+      sourceHeadMessageId: r.str("source_head_message_id"),
+      cutSequence: r.num("cut_sequence"),
+      cutMessageId: r.str("cut_message_id"),
+      retainedFromSequence: r.num("retained_from_sequence"),
+      retainedFromMessageId: r.str("retained_from_message_id"),
+      sourceDigest: r.str("source_digest"),
+      policy: r.raw.policy ?? null,
+      policyDigest: r.str("policy_digest"),
+      modelEndpoint: readModelEndpointExecutionBinding(
+        r.raw.model_endpoint,
+        "context_epoch.model_endpoint"
+      ),
+      requestDigest: r.str("request_digest"),
+      tokenEstimateBefore: r.num("token_estimate_before"),
+      tokenEstimateAfter: r.num("token_estimate_after"),
+      tokenSavings: r.num("token_savings"),
+      createdAt: r.num("created_at"),
+      updatedAt: r.num("updated_at")
+    },
+    {
+      previousEpochId: r.optStr("previous_epoch_id"),
+      previousSummaryDigest: r.optStr("previous_summary_digest"),
+      summary: r.optStr("summary"),
+      summaryDigest: r.optStr("summary_digest"),
+      usage: contextSummaryUsage(r.raw.usage),
+      error: r.optJson("error"),
+      activatedAt: r.optNum("activated_at"),
+      finishedAt: r.optNum("finished_at")
+    }
+  )
 }
 
-export function fromRpcContextEpochPruneReceipt(
-  value: JsonValue
-): ContextEpochPruneReceipt {
-  if (!isRecord(value)) {
-    throw new Error("context epoch prune receipt must be an object")
-  }
-  if (!Array.isArray(value.deleted_epoch_ids)) {
-    throw new Error("context_epoch_prune.deleted_epoch_ids must be an array")
-  }
+export function fromRpcContextEpochPruneReceipt(value: JsonValue): ContextEpochPruneReceipt {
+  const r = rpcRecord(value, "context_epoch_prune", "context epoch prune receipt")
   return {
-    sessionId: expectString(value.session_id, "context_epoch_prune.session_id"),
-    scannedCount: expectNumber(
-      value.scanned_count,
-      "context_epoch_prune.scanned_count"
-    ),
-    deletedEpochIds: value.deleted_epoch_ids.map((item) =>
-      expectString(item, "context_epoch_prune.deleted_epoch_ids[]")
-    ),
-    dryRun: expectBoolean(value.dry_run, "context_epoch_prune.dry_run")
+    sessionId: r.str("session_id"),
+    scannedCount: r.num("scanned_count"),
+    deletedEpochIds: r.strs("deleted_epoch_ids"),
+    dryRun: r.bool("dry_run")
   }
 }
 
@@ -249,57 +208,27 @@ function mutationIdentity(request: {
   }
 }
 
-function expectGenerationState(value: JsonValue | undefined): ContextSummaryGenerationState {
-  if (
-    value !== "prepared" &&
-    value !== "dispatched" &&
-    value !== "output_observed" &&
-    value !== "succeeded" &&
-    value !== "failed_before_output" &&
-    value !== "rejected" &&
-    value !== "cancelled" &&
-    value !== "ambiguous"
-  ) {
-    throw new Error(`invalid context summary generation state: ${String(value)}`)
-  }
-  return value
-}
-
 function contextSummaryUsage(value: JsonValue | undefined): ContextSummaryUsage | undefined {
   if (value === undefined || value === null) return undefined
   if (!isRecord(value)) throw new Error("context_epoch.usage must be an object")
-  return {
-    ...optionalUsageNumber(value, "inputTokens"),
-    ...optionalUsageNumber(value, "outputTokens"),
-    ...optionalUsageNumber(value, "reasoningTokens"),
-    ...optionalUsageNumber(value, "cacheReadTokens"),
-    ...optionalUsageNumber(value, "cacheWriteTokens"),
-    ...(value.metadata === undefined
-      ? {}
-      : {
-          metadata: isRecord(value.metadata)
-            ? value.metadata
-            : invalidUsageMetadata()
-        })
+  const usage: Record<string, unknown> = {}
+  for (const key of [
+    "inputTokens",
+    "outputTokens",
+    "reasoningTokens",
+    "cacheReadTokens",
+    "cacheWriteTokens"
+  ] as const) {
+    if (value[key] === undefined) continue
+    const parsed = expectNumber(value[key], `context_epoch.usage.${key}`)
+    if (!Number.isSafeInteger(parsed) || parsed < 0) {
+      throw new Error(`context_epoch.usage.${key} must be a non-negative integer`)
+    }
+    usage[key] = parsed
   }
-}
-
-function optionalUsageNumber(
-  value: Readonly<Record<string, JsonValue>>,
-  key: keyof Omit<ContextSummaryUsage, "metadata">
-): Partial<ContextSummaryUsage> {
-  if (value[key] === undefined) return {}
-  const parsed = expectNumber(value[key], `context_epoch.usage.${key}`)
-  if (!Number.isSafeInteger(parsed) || parsed < 0) {
-    throw new Error(`context_epoch.usage.${key} must be a non-negative integer`)
+  if (value.metadata !== undefined) {
+    if (!isRecord(value.metadata)) throw new Error("context_epoch.usage.metadata must be an object")
+    usage.metadata = value.metadata
   }
-  return { [key]: parsed }
-}
-
-function invalidUsageMetadata(): never {
-  throw new Error("context_epoch.usage.metadata must be an object")
-}
-
-function optionalNumber(value: JsonValue | undefined, label: string): number | undefined {
-  return value === null || value === undefined ? undefined : expectNumber(value, label)
+  return usage as ContextSummaryUsage
 }

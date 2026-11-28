@@ -1,21 +1,18 @@
-import {
-  type ConnectorCredentialRecord,
-  type JsonValue,
-  type ListConnectorCredentialsRequest,
-  type PutConnectorCredentialRequest,
-  type RevokeConnectorCredentialRequest
+import type {
+  ConnectorCredentialRecord,
+  JsonValue,
+  ListConnectorCredentialsRequest,
+  PutConnectorCredentialRequest,
+  RevokeConnectorCredentialRequest
 } from "@wanex/protocol"
 
-import {
-  expectNumber,
-  expectString,
-  isRecord,
-  optionalNumber,
-  withOptionalFields
-} from "./codec-helpers.js"
+import { rpcRecord, toRpcJsonValue, withOptionalFields } from "./codec-helpers.js"
 import { expectConnectorCredentialState } from "./codec-connector-enums.js"
-import { toRpcJsonValue } from "./codec-common.js"
-import type { ListConnectorCredentialsWire, PutConnectorCredentialWire, RevokeConnectorCredentialWire } from "./generated/storage-rpc.js"
+import type {
+  ListConnectorCredentialsWire,
+  PutConnectorCredentialWire,
+  RevokeConnectorCredentialWire
+} from "./generated/storage-rpc.js"
 
 export function toRpcPutConnectorCredentialRequest(
   request: PutConnectorCredentialRequest
@@ -43,33 +40,21 @@ export function toRpcListConnectorCredentialsRequest(
 export function toRpcRevokeConnectorCredentialRequest(
   request: RevokeConnectorCredentialRequest
 ): RevokeConnectorCredentialWire {
-  return {
-    credential_id: request.credentialId
-  }
+  return { credential_id: request.credentialId }
 }
 
-export function fromRpcConnectorCredentialRecord(
-  value: JsonValue
-): ConnectorCredentialRecord {
-  if (!isRecord(value)) {
-    throw new Error("connector credential must be an object")
-  }
+export function fromRpcConnectorCredentialRecord(value: JsonValue): ConnectorCredentialRecord {
+  const r = rpcRecord(value, "connector_credential", "connector credential")
   return withOptionalFields(
     {
-      id: expectString(value.id, "connector_credential.id"),
-      connectorId: expectString(
-        value.connector_id,
-        "connector_credential.connector_id"
-      ),
-      kind: expectString(value.kind, "connector_credential.kind"),
-      secretRef: expectString(value.secret_ref, "connector_credential.secret_ref"),
-      state: expectConnectorCredentialState(value.state),
-      createdAt: expectNumber(value.created_at, "connector_credential.created_at"),
-      updatedAt: expectNumber(value.updated_at, "connector_credential.updated_at")
+      id: r.str("id"),
+      connectorId: r.str("connector_id"),
+      kind: r.str("kind"),
+      secretRef: r.str("secret_ref"),
+      state: expectConnectorCredentialState(r.raw.state),
+      createdAt: r.num("created_at"),
+      updatedAt: r.num("updated_at")
     },
-    {
-      metadata: value.metadata ?? undefined,
-      revokedAt: optionalNumber(value.revoked_at, "connector_credential.revoked_at")
-    }
+    { metadata: r.optJson("metadata"), revokedAt: r.optNum("revoked_at") }
   )
 }

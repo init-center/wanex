@@ -159,7 +159,7 @@ class HelperSandboxChildSupervisor implements ChildSupervisor {
   }
 }
 
-abstract class HelperSandboxExecutionEnvironment implements ExecutionEnvironment {
+class HelperSandboxEnvironmentCore implements ExecutionEnvironment {
   readonly descriptor: ExecutionEnvironmentDescriptor;
   readonly capabilities: ExecutionCapabilitySnapshot;
   readonly #options: PlatformSandboxExecutionEnvironmentOptions;
@@ -170,7 +170,7 @@ abstract class HelperSandboxExecutionEnvironment implements ExecutionEnvironment
   #closed = false;
   #closePromise: Promise<void> | undefined;
 
-  protected constructor(
+  constructor(
     options: PlatformSandboxExecutionEnvironmentOptions,
     targetPlatform: "linux" | "win32",
     providerId: string,
@@ -332,15 +332,67 @@ abstract class HelperSandboxExecutionEnvironment implements ExecutionEnvironment
   }
 }
 
-export class LinuxSandboxExecutionEnvironment extends HelperSandboxExecutionEnvironment {
+export class LinuxSandboxExecutionEnvironment implements ExecutionEnvironment {
+  readonly descriptor: ExecutionEnvironmentDescriptor;
+  readonly capabilities: ExecutionCapabilitySnapshot;
+  readonly #core: HelperSandboxEnvironmentCore;
+
   constructor(options: PlatformSandboxExecutionEnvironmentOptions) {
-    super(options, "linux", LINUX_PROVIDER_ID, "linux-sandbox", "os");
+    this.#core = new HelperSandboxEnvironmentCore(
+      options,
+      "linux",
+      LINUX_PROVIDER_ID,
+      "linux-sandbox",
+      "os",
+    );
+    this.descriptor = this.#core.descriptor;
+    this.capabilities = this.#core.capabilities;
+  }
+
+  resolveBinding(request: {
+    readonly policy: ExecutionPolicySnapshot;
+  }): ExecutionEnvironmentBinding {
+    return this.#core.resolveBinding(request);
+  }
+
+  bind(request: BindExecutionScopeRequest): Promise<ExecutionScope> {
+    return this.#core.bind(request);
+  }
+
+  close(): Promise<void> {
+    return this.#core.close();
   }
 }
 
-export class WindowsSandboxExecutionEnvironment extends HelperSandboxExecutionEnvironment {
+export class WindowsSandboxExecutionEnvironment implements ExecutionEnvironment {
+  readonly descriptor: ExecutionEnvironmentDescriptor;
+  readonly capabilities: ExecutionCapabilitySnapshot;
+  readonly #core: HelperSandboxEnvironmentCore;
+
   constructor(options: PlatformSandboxExecutionEnvironmentOptions) {
-    super(options, "win32", WINDOWS_PROVIDER_ID, "windows-sandbox", "none");
+    this.#core = new HelperSandboxEnvironmentCore(
+      options,
+      "win32",
+      WINDOWS_PROVIDER_ID,
+      "windows-sandbox",
+      "none",
+    );
+    this.descriptor = this.#core.descriptor;
+    this.capabilities = this.#core.capabilities;
+  }
+
+  resolveBinding(request: {
+    readonly policy: ExecutionPolicySnapshot;
+  }): ExecutionEnvironmentBinding {
+    return this.#core.resolveBinding(request);
+  }
+
+  bind(request: BindExecutionScopeRequest): Promise<ExecutionScope> {
+    return this.#core.bind(request);
+  }
+
+  close(): Promise<void> {
+    return this.#core.close();
   }
 }
 

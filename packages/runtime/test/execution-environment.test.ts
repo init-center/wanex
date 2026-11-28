@@ -14,6 +14,7 @@ import {
   type ExecutionPolicySnapshot,
   type ExecutionProcess,
   type ExecutionScope,
+  type ExecutionTerminalEvent,
   type ManagedExecutionEvent,
   type NativeExecutionEnvironmentOptions,
 } from "../src/execution/index.js";
@@ -416,13 +417,28 @@ describe("@wanex/runtime/execution", () => {
         size: { columns: 80, rows: 24 },
         outputBytes: 4_096,
       });
-      const eventsPromise = collectTerminalEvents(terminal.events);
-
-      await terminal.write("hello\n");
-      await terminal.resize({ columns: 100, rows: 40 });
-      await terminal.write("finish\n");
+      let observed = "";
+      let sentHello = false;
+      let sentFinish = false;
+      const events: ExecutionTerminalEvent[] = [];
+      const consumePromise = (async () => {
+        for await (const event of terminal.events) {
+          events.push(event);
+          if (event.type === "data") {
+            observed += Buffer.from(event.bytes).toString("utf8");
+            if (!sentHello && observed.includes("tty:true:true")) {
+              sentHello = true;
+              await terminal.write("hello\r");
+            } else if (sentHello && !sentFinish && observed.includes("echo:hello")) {
+              sentFinish = true;
+              await terminal.resize({ columns: 100, rows: 40 });
+              await terminal.write("finish\r");
+            }
+          }
+        }
+      })();
       const result = await terminal.wait();
-      const events = await eventsPromise;
+      await consumePromise;
 
       expect(result).toMatchObject({
         termination: "exited",
@@ -1499,14 +1515,6 @@ async function collectManagedEvents(
   events: AsyncIterable<ManagedExecutionEvent>,
 ): Promise<readonly ManagedExecutionEvent[]> {
   const collected: ManagedExecutionEvent[] = [];
-  for await (const event of events) collected.push(event);
-  return collected;
-}
-
-async function collectTerminalEvents(
-  events: AsyncIterable<import("../src/execution/index.js").ExecutionTerminalEvent>,
-): Promise<readonly import("../src/execution/index.js").ExecutionTerminalEvent[]> {
-  const collected: import("../src/execution/index.js").ExecutionTerminalEvent[] = [];
   for await (const event of events) collected.push(event);
   return collected;
 }

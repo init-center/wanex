@@ -108,7 +108,7 @@ describe("Phase 2117: three-platform native OS sandbox parity", () => {
     ).toEqual({
       mode: "workspace_write",
       writableRoots: ["/tmp/project"],
-      readOnlySubpaths: ["/tmp/project/.git"],
+      readOnlySubpaths: [join("/tmp/project", ".git")],
       network: "unrestricted",
       tempDir: "/tmp/sandbox-priv",
     });

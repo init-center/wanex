@@ -263,14 +263,26 @@ pub(super) fn run_terminal_child(start: &StartFrame) -> Result<()> {
     };
     use crate::SystemServiceError;
     use std::os::windows::io::FromRawHandle;
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Console::{CreatePseudoConsole, COORD, HPCON};
     use windows_sys::Win32::System::Pipes::CreatePipe;
     use windows_sys::Win32::System::Threading::{
         CreateProcessW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT,
-        PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTUPINFOEXW,
+        PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTF_USESTDHANDLES, STARTUPINFOEXW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
+
+    struct RawHandleGuard(HANDLE);
+    impl Drop for RawHandleGuard {
+        fn drop(&mut self) {
+            if !self.0.is_null() && self.0 != INVALID_HANDLE_VALUE {
+                unsafe {
+                    CloseHandle(self.0);
+                }
+                self.0 = std::ptr::null_mut();
+            }
+        }
+    }
 
     let columns = start
         .terminal_columns
@@ -284,16 +296,17 @@ pub(super) fn run_terminal_child(start: &StartFrame) -> Result<()> {
     if unsafe { CreatePipe(&mut pty_in_read, &mut pty_in_write, std::ptr::null(), 0) } == 0 {
         return Err(SystemServiceError::Io(io::Error::last_os_error()));
     }
+    let pty_in_read_guard = RawHandleGuard(pty_in_read);
     let mut pty_out_read: HANDLE = std::ptr::null_mut();
     let mut pty_out_write: HANDLE = std::ptr::null_mut();
     if unsafe { CreatePipe(&mut pty_out_read, &mut pty_out_write, std::ptr::null(), 0) } == 0 {
         let error = io::Error::last_os_error();
         unsafe {
-            CloseHandle(pty_in_read);
             CloseHandle(pty_in_write);
         }
         return Err(SystemServiceError::Io(error));
     }
+    let pty_out_write_guard = RawHandleGuard(pty_out_write);
 
     let mut hpc: HPCON = 0;
     let hr = unsafe {
@@ -302,16 +315,12 @@ pub(super) fn run_terminal_child(start: &StartFrame) -> Result<()> {
                 X: columns as i16,
                 Y: rows as i16,
             },
-            pty_in_read,
-            pty_out_write,
+            pty_in_read_guard.0,
+            pty_out_write_guard.0,
             0,
             &mut hpc,
         )
     };
-    unsafe {
-        CloseHandle(pty_in_read);
-        CloseHandle(pty_out_write);
-    }
     if hr < 0 {
         unsafe {
             CloseHandle(pty_in_write);
@@ -338,8 +347,13 @@ pub(super) fn run_terminal_child(start: &StartFrame) -> Result<()> {
 
     let mut startup: STARTUPINFOEXW = unsafe { std::mem::zeroed() };
     startup.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
-    startup.StartupInfo.dwFlags = STARTF_USESHOWWINDOW;
+    // Explicitly set STARTF_USESTDHANDLES with INVALID_HANDLE_VALUE so Windows attaches
+    // the child's stdio to the pseudoconsole instead of copying the helper's redirected pipes.
+    startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
     startup.StartupInfo.wShowWindow = SW_HIDE as u16;
+    startup.StartupInfo.hStdInput = INVALID_HANDLE_VALUE;
+    startup.StartupInfo.hStdOutput = INVALID_HANDLE_VALUE;
+    startup.StartupInfo.hStdError = INVALID_HANDLE_VALUE;
     startup.lpAttributeList = attr_list.ptr;
 
     let mut proc_info: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
@@ -376,6 +390,10 @@ pub(super) fn run_terminal_child(start: &StartFrame) -> Result<()> {
         }
     };
     drop(attr_list);
+    // Close our copies of the ConPTY slave pipe ends once the child process is attached
+    // so output_file observes EOF cleanly when the pseudoconsole closes.
+    drop(pty_in_read_guard);
+    drop(pty_out_write_guard);
     if created == 0 {
         return Err(SystemServiceError::Io(io::Error::other(
             "workspace child terminal failed to spawn",

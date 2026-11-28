@@ -497,6 +497,20 @@ export interface ChildProcessRun {
 }
 
 // @public (undocumented)
+export interface ChildSandboxSpec {
+    // (undocumented)
+    readonly mode: "read_only" | "workspace_write";
+    // (undocumented)
+    readonly network: "denied" | "unrestricted";
+    // (undocumented)
+    readonly readOnlySubpaths?: readonly string[];
+    // (undocumented)
+    readonly tempDir?: string;
+    // (undocumented)
+    readonly writableRoots: readonly string[];
+}
+
+// @public (undocumented)
 export interface ChildSupervisor {
     // (undocumented)
     start(request: ChildSupervisorStartRequest): Promise<ChildProcessRun>;
@@ -532,6 +546,8 @@ export interface ChildSupervisorStartRequest {
     readonly inputMode: "closed" | "open";
     // (undocumented)
     readonly program: string;
+    // (undocumented)
+    readonly sandbox?: ChildSandboxSpec;
     // (undocumented)
     readonly stderrLimitBytes: number;
     // (undocumented)
@@ -668,6 +684,9 @@ export function createExecutionEnvironmentBinding(request: {
     readonly capabilities: ExecutionCapabilitySnapshot;
     readonly policy: ExecutionPolicySnapshot;
 }): ExecutionEnvironmentBinding;
+
+// @public
+export function createPlatformSandboxExecutionEnvironment(options: PlatformSandboxExecutionEnvironmentOptions): ExecutionEnvironment;
 
 // @public (undocumented)
 interface CreateSessionRequest {
@@ -1537,6 +1556,19 @@ interface HeartbeatJobRequest {
     readonly workerId: string;
 }
 
+// @public (undocumented)
+export interface HelperSandboxProjectionInput {
+    // (undocumented)
+    readonly policy: ExecutionPolicySnapshot;
+    // (undocumented)
+    readonly roots: readonly {
+        readonly id: string;
+        readonly path: string;
+    }[];
+    // (undocumented)
+    readonly tempDir?: string;
+}
+
 // @public
 interface ImageDescriptionResourceProvenanceCause {
     // (undocumented)
@@ -1706,6 +1738,23 @@ type JsonPrimitive = string | number | boolean | null;
 type JsonValue = JsonPrimitive | {
     readonly [key: string]: JsonValue;
 } | readonly JsonValue[];
+
+// @public (undocumented)
+export class LinuxSandboxExecutionEnvironment implements ExecutionEnvironment {
+    constructor(options: PlatformSandboxExecutionEnvironmentOptions);
+    // (undocumented)
+    bind(request: BindExecutionScopeRequest): Promise<ExecutionScope>;
+    // (undocumented)
+    readonly capabilities: ExecutionCapabilitySnapshot;
+    // (undocumented)
+    close(): Promise<void>;
+    // (undocumented)
+    readonly descriptor: ExecutionEnvironmentDescriptor;
+    // (undocumented)
+    resolveBinding(request: {
+        readonly policy: ExecutionPolicySnapshot;
+    }): ExecutionEnvironmentBinding;
+}
 
 // @public (undocumented)
 interface ListJobsRequest {
@@ -2474,6 +2523,32 @@ export function normalizeExecutionPolicy(input: ExecutionPolicySnapshot): Execut
 export function pathDirectoriesFromEnvironment(pathValue: string | undefined, cwd: string): readonly string[];
 
 // @public (undocumented)
+export interface PlatformSandboxExecutionEnvironmentOptions {
+    // (undocumented)
+    readonly childSupervisor: ChildSupervisor;
+    // (undocumented)
+    readonly cleanupTimeoutMs?: number;
+    // (undocumented)
+    readonly defaultOutputLimitBytes?: number;
+    // (undocumented)
+    readonly environmentId: string;
+    // (undocumented)
+    readonly launchEnvironmentOverrides?: Readonly<Record<string, string>>;
+    // (undocumented)
+    readonly maxOutputLimitBytes?: number;
+    // (undocumented)
+    readonly maxStdinBytes?: number;
+    // (undocumented)
+    readonly nativeEnvironmentFactory: (options: NativeExecutionEnvironmentOptions) => ExecutionEnvironment;
+    // (undocumented)
+    readonly platform?: NodeJS.Platform;
+    // (undocumented)
+    readonly providerRevision?: string;
+    // (undocumented)
+    readonly terminationGraceMs?: number;
+}
+
+// @public (undocumented)
 interface PreparedAgentContext {
     // (undocumented)
     readonly capabilityRoutes?: readonly ModelCapabilityRouteExecutionBinding[];
@@ -2549,6 +2624,9 @@ interface PrepareImageResourceRequest {
 
 // @public (undocumented)
 type PrincipalId = string;
+
+// @public
+export function projectHelperSandboxSpec(input: HelperSandboxProjectionInput): ChildSandboxSpec | undefined;
 
 // @public
 export function projectMacosSeatbeltProfile(request: MacosSeatbeltProfileRequest): MacosSeatbeltProfileProjection;
@@ -5026,6 +5104,23 @@ interface WanexWorkerOptions {
     readonly timeoutMs?: number;
     // (undocumented)
     readonly workerId: string;
+}
+
+// @public (undocumented)
+export class WindowsSandboxExecutionEnvironment implements ExecutionEnvironment {
+    constructor(options: PlatformSandboxExecutionEnvironmentOptions);
+    // (undocumented)
+    bind(request: BindExecutionScopeRequest): Promise<ExecutionScope>;
+    // (undocumented)
+    readonly capabilities: ExecutionCapabilitySnapshot;
+    // (undocumented)
+    close(): Promise<void>;
+    // (undocumented)
+    readonly descriptor: ExecutionEnvironmentDescriptor;
+    // (undocumented)
+    resolveBinding(request: {
+        readonly policy: ExecutionPolicySnapshot;
+    }): ExecutionEnvironmentBinding;
 }
 
 // @public (undocumented)

@@ -1,49 +1,73 @@
+import { render } from "pele";
 import { isDiagramTheme, type DiagramTheme } from "./diagram-theme.js";
 
-// Mermaid owns a global configuration and rendering queue; never initialize concurrently.
-let queue: Promise<unknown> = Promise.resolve();
-let sequence = 0;
-function renderDiagram(source: string, theme: DiagramTheme, container: HTMLDivElement): Promise<string> {
-  const result = queue.then(async () => {
-    const { default: mermaid } = await import("mermaid");
-    mermaid.initialize({ startOnLoad: false, securityLevel: "strict", htmlLabels: false,
-      suppressErrorRendering: true, maxTextSize: 20_000, maxEdges: 200, layout: "dagre",
-      theme: "base", look: "classic", fontFamily: theme.font, fontSize: theme.fontSize,
-      themeVariables: { darkMode: theme.dark, primaryColor: theme.node, primaryTextColor: theme.text,
-        primaryBorderColor: theme.node, secondaryColor: theme.highlight, secondaryTextColor: theme.text,
-        tertiaryColor: theme.node, tertiaryTextColor: theme.text, lineColor: theme.edge, textColor: theme.text,
-        fontFamily: theme.font, fontSize: `${theme.fontSize}px`, },
-      themeCSS: `.node rect, .node polygon, .node circle, .node path { filter: none; stroke: none; }
-        .node rect { rx: ${theme.radius}px; ry: auto; }
-        .edgePaths path { stroke-width: 1.5px; }`,
-      flowchart: { htmlLabels: false, padding: 15, minNodeWidth: 40, wrappingWidth: 120, nodeSpacing: 40, rankSpacing: 40 },
-      // Mermaid 12.2's shared flowchart renderer reads these label metrics from agentflow.
-      agentflow: { minNodeWidth: 40, wrappingWidth: 120 },
-      secure: ["securityLevel", "startOnLoad", "maxTextSize", "maxEdges", "htmlLabels", "theme", "look", "themeVariables", "themeCSS", "fontFamily", "fontSize", "flowchart", "agentflow", "layout"],
-    });
-    try { return (await mermaid.render(`wanex-diagram-${++sequence}`, source, container)).svg; }
-    finally { container.replaceChildren(); }
+const MAX_DIAGRAM_SOURCE_BYTES = 20_000;
+const MAX_DIAGRAM_SVG_BYTES = 2_000_000;
+const MAX_DIAGRAM_EDGES = 200;
+
+function themeStyleBlock(theme: DiagramTheme): string {
+  const bg = theme.canvas ?? theme.node;
+  const fgOnDark = theme.dark ? theme.text : bg;
+  const fgOnLight = theme.dark ? bg : theme.text;
+  return `<style>:root{` +
+    `--pele-bg:${bg};` +
+    `--pele-fg:${theme.text};` +
+    `--pele-muted:${theme.edge};` +
+    `--pele-line:${theme.edge};` +
+    `--pele-surface:${theme.node};` +
+    `--pele-surface-alt:${theme.highlight};` +
+    `--pele-border:${theme.edge};` +
+    `--pele-accent:${theme.highlight};` +
+    `--pele-fg-on-dark:${fgOnDark};` +
+    `--pele-fg-on-light:${fgOnLight};` +
+    `--pele-font:${theme.font};` +
+    `--pele-radius:${theme.radius}px;` +
+    `}` +
+    `.pele-flowchart .pele-node rect,.pele-flowchart .pele-node polygon,.pele-flowchart .pele-node circle,.pele-flowchart .pele-node path{filter:none;stroke:none;}` +
+    `.pele-flowchart .pele-node rect{rx:${theme.radius}px;ry:auto;}` +
+    `.pele-edges path:not(.pele-marker){stroke-width:1.5px;}` +
+    `</style>`;
+}
+
+export function renderDiagram(source: string, theme: DiagramTheme): string {
+  if (!isDiagramTheme(theme) || source.length > MAX_DIAGRAM_SOURCE_BYTES) {
+    throw new Error("Invalid diagram render request");
+  }
+  const { svg } = render(source, {
+    fontFamily: theme.font,
+    fontSize: theme.fontSize,
+    limit: MAX_DIAGRAM_SOURCE_BYTES,
+    outputLimit: MAX_DIAGRAM_SVG_BYTES,
+    maxEdges: MAX_DIAGRAM_EDGES,
+    links: false,
+    images: false,
   });
-  queue = result.catch(() => undefined);
-  return result;
+  const openEnd = svg.indexOf(">");
+  if (!svg.startsWith("<svg") || openEnd === -1) {
+    throw new Error("Diagram renderer returned invalid SVG");
+  }
+  const themed = `${svg.slice(0, openEnd + 1)}${themeStyleBlock(theme)}${svg.slice(openEnd + 1)}`;
+  if (themed.length > MAX_DIAGRAM_SVG_BYTES) {
+    throw new Error("Diagram SVG exceeded output limit");
+  }
+  return themed;
 }
 
 // This static module runs only in an opaque, network-disabled rendering sandbox.
-if (window.parent !== window) {
+if (typeof window !== "undefined" && window.parent !== window) {
   let received = false;
   window.addEventListener("message", event => {
     if (received || event.source !== window.parent) return;
     const message = event.data;
     if (message?.kind !== "wanex.diagram.render" || typeof message.id !== "string" ||
-      typeof message.source !== "string" || message.source.length > 20_000 || !isDiagramTheme(message.theme)) return;
+      typeof message.source !== "string" || message.source.length > MAX_DIAGRAM_SOURCE_BYTES || !isDiagramTheme(message.theme)) return;
     received = true;
-    const container = document.createElement("div");
-    document.body.append(container);
-    void renderDiagram(message.source, message.theme, container).then(svg => {
+    try {
+      const svg = renderDiagram(message.source, message.theme);
       window.parent.postMessage({ kind: "wanex.diagram.result", id: message.id, svg }, "*");
-    }).catch(() => {
+    } catch {
       window.parent.postMessage({ kind: "wanex.diagram.result", id: message.id }, "*");
-    });
+    }
   });
   window.parent.postMessage({ kind: "wanex.diagram.ready" }, "*");
 }

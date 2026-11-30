@@ -16,9 +16,12 @@ it("ships actual rich-content dependency notices without eagerly bundling the di
   }
   expect(CLIENT_SCRIPT).toContain("Redistribution and use in source and binary forms");
   expect(CLIENT_SCRIPT).not.toContain("\nmermaid@");
-  expect(DIAGRAM_SCRIPT).toContain("\nmermaid@");
-  expect(DIAGRAM_SCRIPT).toContain("Copyright (c) 2014 - 2022 Knut Sveidqvist");
+  expect(CLIENT_SCRIPT).not.toContain("\npele@");
+  expect(DIAGRAM_SCRIPT).not.toContain("\nmermaid@");
+  expect(DIAGRAM_SCRIPT).toContain("\npele@");
+  expect(DIAGRAM_SCRIPT).toContain("Copyright (c) 2026 kepano");
   expect(DIAGRAM_SCRIPT).toContain("Permission is hereby granted, free of charge");
+  expect(DIAGRAM_SCRIPT.length).toBeLessThan(1_000_000);
 });
 
 it("ships the Lucide license for the unified product vocabulary", () => {

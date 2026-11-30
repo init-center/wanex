@@ -101,7 +101,7 @@
 .viewer > header button { width: 32px; height: 32px; }
 .viewer > div { overflow: auto; max-height: calc(100dvh - 140px); padding: 12px 24px 20px; text-align: center; }
 .viewer img { max-width: 100%; }
-.renderer { position: fixed; left: -20000px; top: 0; width: 760px; pointer-events: none; color: var(--text); background: var(--tray); border-color: var(--text-3); outline-color: var(--accent-soft); border-radius: var(--r-md); font: var(--fs-caption)/var(--lh-caption) var(--font-ui); }
+.renderer { position: fixed; left: -20000px; top: 0; width: 760px; pointer-events: none; color: var(--text); background: var(--tray); border-color: var(--text-3); border-bottom-color: var(--card); outline-color: var(--accent-soft); border-radius: var(--r-md); font: var(--fs-caption)/var(--lh-caption) var(--font-ui); }
 @media (pointer: coarse) { .toolbar button, .viewer button { min-width: 44px; min-height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .viewer { transition: none; transform: none; } }
 :global([data-motion="reduce"]) .viewer { transition: none; transform: none; }

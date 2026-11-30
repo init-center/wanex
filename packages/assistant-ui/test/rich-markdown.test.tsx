@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { AppLanguageProvider } from "../src/i18n/provider.js";
 import { ConversationRichText } from "../src/ui/conversation/content.js";
 import { canPreviewDiagram } from "../src/ui/conversation/markdown-diagram.js";
+import { renderDiagram } from "../src/client/diagram-entry.js";
 
 let root: Root, host: HTMLDivElement;
 beforeEach(() => {
@@ -183,4 +184,60 @@ it("caches rendered Mermaid SVGs and hydrates immediately on remount without spa
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("renders Mermaid diagrams synchronously via pele into themed standalone SVGs and blocks links/invalid syntax", () => {
+  const lightTheme = {
+    dark: false,
+    node: "#f3f2ef",
+    canvas: "#ffffff",
+    text: "#141413",
+    edge: "#6e6e69",
+    highlight: "#e8eefc",
+    font: "Inter, sans-serif",
+    fontSize: 13,
+    radius: 12,
+  };
+  const darkTheme = {
+    dark: true,
+    node: "#232322",
+    canvas: "#171716",
+    text: "#f4f4f1",
+    edge: "#9b9b94",
+    highlight: "#26334d",
+    font: "Inter, sans-serif",
+    fontSize: 13,
+    radius: 12,
+  };
+
+  for (const [source, expectedClass] of [
+    ["graph LR\n  Q[提问] --> R[思考] --> T[调用工具] --> A[回复]", "pele-flowchart"],
+    ["sequenceDiagram\n  Alice->>Bob: Hello\n  Bob-->>Alice: Hi", "pele-sequence"],
+    ["stateDiagram-v2\n  [*] --> Idle\n  Idle --> Running: start", "pele-state"],
+    ["classDiagram\n  class Service {\n    <<interface>>\n    +run() bool\n  }", "pele-class"],
+  ] as const) {
+    const svg = renderDiagram(source, lightTheme);
+    expect(svg.startsWith("<svg ")).toBe(true);
+    expect(svg).toContain(expectedClass);
+    expect(svg).toContain("--pele-surface:#f3f2ef;");
+    expect(svg).toContain("--pele-bg:#ffffff;");
+    expect(svg).toContain("--pele-fg:#141413;");
+    expect(svg).toContain("--pele-radius:12px;");
+    expect(svg).not.toMatch(/<script\b/i);
+  }
+
+  const darkSvg = renderDiagram("flowchart LR\n  A[Node] --> B[End]", darkTheme);
+  expect(darkSvg).toContain("--pele-bg:#171716;");
+  expect(darkSvg).toContain("--pele-surface:#232322;");
+  expect(darkSvg).toContain("--pele-fg:#f4f4f1;");
+
+  // Links are disabled even if raw click syntax reaches the renderer directly.
+  const noLinksSvg = renderDiagram('flowchart LR\n  A[Safe] --> B[End]\n  click A "https://evil.example"', lightTheme);
+  expect(noLinksSvg).not.toContain("https://evil.example");
+  expect(noLinksSvg).not.toMatch(/<a\b/i);
+
+  // Invalid Mermaid syntax throws cleanly so the sandbox iframe returns a failure result.
+  expect(() => renderDiagram("graph LR\n  A[", lightTheme)).toThrow();
+  // Oversized source is rejected before rendering.
+  expect(() => renderDiagram("graph LR\n" + "A --> B\n".repeat(4000), lightTheme)).toThrow();
 });

@@ -2,8 +2,12 @@ import { createScreenLocalization, ScreenMessageError } from "../i18n/screen.js"
 import { screenConversationActionMessage } from "./activity.js"
 import {
   Editor,
+  HStack,
   ProcessTerminal,
-  TUI,
+  ScrollView,
+  TuiAltScreen,
+  VStack,
+  type TUI,
   matchesKey
 } from "@earendil-works/pi-tui"
 import type {
@@ -16,7 +20,19 @@ import {
   submitTuiConversationText,
   type TuiComposerMode
 } from "../application/conversation-actions.js"
-import { TuiFullScreenFrame, TuiSelectOverlay } from "./components.js"
+import { TuiSelectOverlay } from "./components.js"
+import {
+  createTuiAutocompleteProvider,
+  matchTuiSlashCommand,
+  type TuiSlashCommandId
+} from "./slash-commands"
+import {
+  TuiAttachmentBar,
+  TuiContextSidebar,
+  TuiFooterBar,
+  TuiHeaderBar,
+  TuiTranscriptView
+} from "./transcript"
 import { switchTuiComposerMode } from "./composer-mode.js"
 import {
   createTuiConversationControlManager,
@@ -73,6 +89,9 @@ import {
   teamConversationIdFromSelection
 } from "../selection.js"
 import {
+  getTuiTheme,
+  getTuiThemeMode,
+  toggleTuiThemeMode,
   tuiEditorTheme as editorTheme,
   tuiSelectListTheme as selectListTheme
 } from "./theme.js"
@@ -96,9 +115,56 @@ export function createTuiFullScreen(
   let preferenceGeneration = 0
   let lastPreferenceSequence: number | undefined
   const terminal = options.terminal ?? new ProcessTerminal()
-  const tui = new TUI(terminal)
+  const workspaceDir = process.cwd()
+  let sidebarOpen = true
+  const tui = new TuiAltScreen(terminal, true, undefined, {
+    wheelScrollLines: "auto",
+    mouse: true,
+    scrollToEndIndicator: () =>
+      getTuiTheme().pill(
+        screen.locale === "zh-CN"
+          ? " ↓ 跳转到最新消息 "
+          : " ↓ Jump to latest "
+      )
+  })
   const editor = new Editor(tui, editorTheme, { paddingX: 1 })
-  const frame = new TuiFullScreenFrame(editor, () => terminal.rows, screen)
+  editor.setAutocompleteProvider(
+    createTuiAutocompleteProvider(
+      workspaceDir,
+      () => screen.locale === "zh-CN"
+    )
+  )
+  const headerBar = new TuiHeaderBar(workspaceDir, screen)
+  const transcriptView = new TuiTranscriptView(workspaceDir, screen)
+  const transcriptScroll = new ScrollView(transcriptView, {
+    follow: "end",
+    primary: true,
+    scrollbar: "auto",
+    scrollbarTrackStyle: (text) => getTuiTheme().dim(text),
+    scrollbarThumbStyle: (text) => getTuiTheme().accent(text)
+  })
+  const sidebar = new TuiContextSidebar(workspaceDir, screen)
+  const sidebarScroll = new ScrollView(sidebar, {
+    scrollbar: "hidden"
+  })
+  const attachmentBar = new TuiAttachmentBar()
+  const footerBar = new TuiFooterBar()
+  const mainBody = new HStack([
+    { component: transcriptScroll, grow: 1, shrink: 1, minSize: 20 },
+    {
+      component: sidebarScroll,
+      basis: 30,
+      shrink: 0,
+      visible: (viewport) => sidebarOpen && viewport.width >= 100
+    }
+  ])
+  const layoutRoot = new VStack([
+    { component: headerBar, shrink: 0 },
+    { component: mainBody, grow: 1, shrink: 1, minSize: 1 },
+    { component: attachmentBar, shrink: 0 },
+    { component: editor, shrink: 0 },
+    { component: footerBar, shrink: 0 }
+  ])
   const state = createTuiFullScreenState()
   let unsubscribe: (() => void) | undefined
   let inputUnsubscribe: (() => void) | undefined
@@ -340,6 +406,13 @@ export function createTuiFullScreen(
   }
   editor.onSubmit = (text) => {
     const draft = text.trim()
+    const slashCommand = matchTuiSlashCommand(draft)
+    if (slashCommand !== undefined) {
+      editor.setText("")
+      state.draft = ""
+      executeSlashCommand(slashCommand)
+      return
+    }
     const hasAttachments = (state.attachments?.attachments.length ?? 0) > 0
     if (draft.length === 0 && !hasAttachments) return
     if (currentSelection()?.kind === "team") {
@@ -442,7 +515,7 @@ export function createTuiFullScreen(
         )
       }
       state.started = true
-      tui.addChild(frame)
+      tui.setLayoutRoot(layoutRoot)
       tui.setFocus(editor)
       inputUnsubscribe = tui.addInputListener(handleGlobalInput)
       unsubscribe = options.client.subscribeSurfaceEvents(handleSurfaceEvent)
@@ -519,6 +592,10 @@ export function createTuiFullScreen(
     if (languageOverlay !== undefined) return undefined
     if (isAnyOverlayOpen()) {
       return undefined
+    }
+    if (matchesKey(data, "ctrl+b")) {
+      toggleSidebar()
+      return { consume: true }
     }
     if (matchesKey(data, "ctrl+x")) {
       void perform(async () => {
@@ -793,16 +870,123 @@ export function createTuiFullScreen(
     return current
   }
 
+  function toggleSidebar(): void {
+    sidebarOpen = !sidebarOpen
+    state.statusMessage = screen.defer(() =>
+      screen.locale === "zh-CN"
+        ? sidebarOpen
+          ? "已显示右侧上下文栏"
+          : "已隐藏右侧上下文栏"
+        : sidebarOpen
+          ? "Sidebar shown"
+          : "Sidebar hidden"
+    )
+    render()
+  }
+
+  function executeSlashCommand(command: TuiSlashCommandId): void {
+    switch (command) {
+      case "new":
+        void perform(async () => {
+          const result = await options.client.startNewConversation()
+          if (!result.ok) {
+            state.errorMessage = screen.text(result.error.message)
+          } else {
+            state.statusMessage = screen.message("newConversation")
+            state.transientAssistantText = undefined
+          }
+          await refreshCanonical()
+        })
+        return
+      case "sessions":
+        navigation?.openSessionPicker()
+        return
+      case "model":
+        void navigation?.openModelPicker()
+        return
+      case "commands":
+        commandPalette?.open()
+        return
+      case "plan":
+        plan?.open()
+        return
+      case "goal":
+        goal?.open()
+        return
+      case "side":
+        sideQuery?.open()
+        return
+      case "attachments":
+        if (currentSelection()?.kind === "team") teamDetails?.open()
+        else attachmentManager?.open()
+        return
+      case "providers":
+        void handle.stop("provider-management")
+        return
+      case "sidebar":
+        toggleSidebar()
+        return
+      case "theme":
+        toggleTuiThemeMode()
+        transcriptView.invalidate()
+        state.statusMessage = screen.defer(() =>
+          screen.locale === "zh-CN"
+            ? getTuiThemeMode() === "dark"
+              ? "已切换为深色主题"
+              : "已切换为浅色主题"
+            : getTuiThemeMode() === "dark"
+              ? "Switched to dark theme"
+              : "Switched to light theme"
+        )
+        render()
+        return
+      case "lang":
+        if (languageOverlay === undefined) openLanguagePicker()
+        return
+      case "stop":
+        void handleGlobalInput("\x18")
+        return
+      case "quit":
+        void handle.stop()
+        return
+    }
+  }
+
   function render(): void {
     if (state.stopped) return
+    const selection = currentSelection()
     const projection = projectTuiFullScreen({
       ...state,
-      selection: currentSelection()
+      selection
     }, screen)
-    frame.update(projection)
+    headerBar.update({
+      title: projection.title,
+      sessionLabel: projection.sessionLabel,
+      status: projection.status,
+      busy: state.busy || state.operation?.capabilities.terminal === false,
+      hasError: state.errorMessage !== undefined,
+      ready: state.home?.providerReadiness.canRun === true
+    })
+    transcriptView.update({
+      selection,
+      transcript: state.transcript,
+      operation: state.operation,
+      team: state.team,
+      transientAssistantText: state.transientAssistantText,
+      busy: state.busy
+    })
+    sidebar.update({
+      home: state.home,
+      selection,
+      attachments: state.attachments,
+      operation: state.operation,
+      sessionLabel: projection.sessionLabel
+    })
+    attachmentBar.update(projection.attachmentSummary)
+    footerBar.update(projection.footer)
     editor.disableSubmit =
       state.busy ||
-      (currentSelection()?.kind === "team" &&
+      (selection?.kind === "team" &&
         !teamComposerAvailability({
           page: state.team,
           providerCanRun: state.home?.providerReadiness.canRun === true

@@ -18,6 +18,7 @@ import {
 } from "@earendil-works/pi-tui"
 import { boundedTuiLines } from "./projection.js"
 import { terminalSingleLineText } from "./terminal-text.js"
+import { getTuiTheme, renderBoxedOverlay } from "./theme"
 import type {
   PlanGenerationReadModel,
   PlanProposalReadModel
@@ -112,32 +113,42 @@ export class TuiApprovalOverlay implements Component, Focusable {
   invalidate(): void { }
 
   render(width: number): string[] {
+    const theme = getTuiTheme()
     const safeWidth = Math.max(24, width)
+    const innerWidth = Math.max(20, safeWidth - 4)
     const approve = this.screen.t("approveOnce", {
       p0: this.selected === 0 ? ">" : " "
     })
     const deny = this.screen.t("deny", { p0: this.selected === 1 ? ">" : " " })
-    return [
-      fit(this.screen.t("toolApproval"), safeWidth),
-      fit(this.options.title, safeWidth),
-      ...boundedTuiLines(this.options.summary, safeWidth, 4),
+    const approveLine = this.options.approveAvailable
+      ? this.selected === 0
+        ? theme.ok(fit(approve, innerWidth))
+        : theme.text(fit(approve, innerWidth))
+      : theme.dim(fit(this.screen.t("approveOnceUnavailable"), innerWidth))
+    const denyLine = this.options.denyAvailable
+      ? this.selected === 1
+        ? theme.error(fit(deny, innerWidth))
+        : theme.text(fit(deny, innerWidth))
+      : theme.dim(fit(this.screen.t("denyUnavailable"), innerWidth))
+    const body = [
+      theme.bold(fit(this.options.title, innerWidth)),
+      ...boundedTuiLines(this.options.summary, innerWidth, 4).map((line) =>
+        theme.muted(line)
+      ),
       ...this.options.details.slice(0, 4).map((detail) =>
-        fit(`${detail.label}: ${detail.value}`, safeWidth)
+        `${theme.dim(fit(`${detail.label}:`, innerWidth))} ${theme.text(fit(detail.value, innerWidth))}`
       ),
       "",
-      fit(
-        this.options.approveAvailable
-          ? approve
-          : this.screen.t("approveOnceUnavailable"),
-        safeWidth
-      ),
-      fit(
-        this.options.denyAvailable ? deny : this.screen.t("denyUnavailable"),
-        safeWidth
-      ),
-      fit(this.screen.t("leftRightChooseEnterConfirmEscLater"), safeWidth),
+      approveLine,
+      denyLine,
       ...(this.focused ? [CURSOR_MARKER] : [])
     ]
+    return renderBoxedOverlay(
+      this.screen.t("toolApproval"),
+      body,
+      safeWidth,
+      fit(this.screen.t("leftRightChooseEnterConfirmEscLater"), innerWidth)
+    )
   }
 
   handleInput(data: string): void {
@@ -196,14 +207,14 @@ export class TuiSelectOverlay implements Component {
 
   render(width: number): string[] {
     const safeWidth = Math.max(24, width)
-    return [
-      fit(
-        typeof this.title === "function" ? this.title() : this.title, safeWidth),
-      "",
-      ...this.list.render(safeWidth),
-      "",
-      fit(this.screen.t("upDownChooseEnterConfirmEscCancel"), safeWidth)
-    ]
+    const innerWidth = Math.max(20, safeWidth - 4)
+    const titleText = typeof this.title === "function" ? this.title() : this.title
+    return renderBoxedOverlay(
+      fit(titleText, innerWidth),
+      this.list.render(innerWidth),
+      safeWidth,
+      fit(this.screen.t("upDownChooseEnterConfirmEscCancel"), innerWidth)
+    )
   }
 
   handleInput(data: string): void {
@@ -244,18 +255,22 @@ export class TuiFilterableSelectOverlay
   }
 
   render(width: number): string[] {
+    const theme = getTuiTheme()
     const safeWidth = Math.max(24, width)
-    return [
-      fit(
-        typeof this.title === "function" ? this.title() : this.title, safeWidth),
-      fit(this.screen.t("search"), safeWidth),
-      ...this.input.render(safeWidth),
+    const innerWidth = Math.max(20, safeWidth - 4)
+    const titleText = typeof this.title === "function" ? this.title() : this.title
+    const body = [
+      theme.muted(fit(this.screen.t("search"), innerWidth)),
+      ...this.input.render(innerWidth),
       "",
-      ...this.list.render(safeWidth),
-      "",
-      fit(
-        this.screen.t("typeToFilterUpDownChooseEnterConfirmEscCancel"), safeWidth)
+      ...this.list.render(innerWidth)
     ]
+    return renderBoxedOverlay(
+      fit(titleText, innerWidth),
+      body,
+      safeWidth,
+      fit(this.screen.t("typeToFilterUpDownChooseEnterConfirmEscCancel"), innerWidth)
+    )
   }
 
   handleInput(data: string): void {
@@ -330,27 +345,32 @@ export class TuiInputOverlay implements Component, Focusable {
   }
 
   render(width: number): string[] {
+    const theme = getTuiTheme()
     const safeWidth = Math.max(24, width)
-    return [
-      fit(this.options.title, safeWidth),
+    const innerWidth = Math.max(20, safeWidth - 4)
+    const body = [
       ...(this.options.description === undefined
         ? []
         : boundedTuiLines(
           this.options.description,
-          safeWidth,
+          innerWidth,
           3
-        )),
-      "",
-      ...this.input.render(safeWidth),
+        ).map((line) => theme.muted(line))),
+      ...(this.options.description === undefined ? [] : [""]),
+      ...this.input.render(innerWidth),
       ...(this.error === undefined
         ? []
-        : ["", fit(
+        : ["", theme.error(fit(
           this.screen.t("invalidInput", {
             p0: this.screen.text(this.error)
-          }), safeWidth)]),
-      "",
-      fit(this.screen.t("enterContinueEscCancel"), safeWidth)
+          }), innerWidth))])
     ]
+    return renderBoxedOverlay(
+      fit(this.options.title, innerWidth),
+      body,
+      safeWidth,
+      fit(this.screen.t("enterContinueEscCancel"), innerWidth)
+    )
   }
 
   handleInput(data: string): void {
@@ -405,24 +425,29 @@ export class TuiConfirmationOverlay implements Component {
   }
 
   render(width: number): string[] {
+    const theme = getTuiTheme()
     const safeWidth = Math.max(24, width)
-    return [
-      fit(this.options.title, safeWidth),
+    const innerWidth = Math.max(20, safeWidth - 4)
+    const body = [
       ...this.options.details.flatMap((detail) =>
         boundedTuiLines(
           terminalSingleLineText(detail, {
             maxWidth: 4096,
             fallback: ""
           }),
-          safeWidth,
+          innerWidth,
           2
-        )
+        ).map((line) => theme.muted(line))
       ),
       "",
-      ...this.list.render(safeWidth),
-      "",
-      fit(this.screen.t("upDownChooseEnterConfirmEscCancel"), safeWidth)
+      ...this.list.render(innerWidth)
     ]
+    return renderBoxedOverlay(
+      fit(this.options.title, innerWidth),
+      body,
+      safeWidth,
+      fit(this.screen.t("upDownChooseEnterConfirmEscCancel"), innerWidth)
+    )
   }
 
   handleInput(data: string): void {
@@ -481,9 +506,10 @@ export class TuiPlanReviewOverlay implements Component {
 
   render(width: number): string[] {
     const safeWidth = Math.max(24, width)
+    const innerWidth = Math.max(20, safeWidth - 4)
     const details: string[] = []
     if (this.options.loading) {
-      details.push(fit(this.screen.t("readingCurrentPlanState"), safeWidth))
+      details.push(fit(this.screen.t("readingCurrentPlanState"), innerWidth))
     }
     const generation = this.options.generation
     if (generation !== undefined) {
@@ -493,33 +519,33 @@ export class TuiPlanReviewOverlay implements Component {
             p0: terminalSingleLineText(
               screenStatus(generation.state, this.screen),
               { maxWidth: 128, fallback: this.screen.t("unknown") })
-          }), safeWidth)
+          }), innerWidth)
       )
       if (generation.error !== undefined) {
-        details.push(...boundedTuiLines(generation.error.message, safeWidth, 3))
+        details.push(...boundedTuiLines(generation.error.message, innerWidth, 3))
       }
     }
     const proposal = this.options.proposal
     if (proposal !== undefined) {
       details.push(...boundedTuiLines(
-        this.screen.t("title", { p0: proposal.title }), safeWidth, 2))
+        this.screen.t("title", { p0: proposal.title }), innerWidth, 2))
       details.push(...boundedTuiLines(
         this.screen.t("revisionState", {
           p0: proposal.revision,
           p1: screenStatus(proposal.state, this.screen)
         }),
-        safeWidth, 1))
-      details.push(...boundedTuiLines(proposal.summary, safeWidth, 4))
-      details.push(fit(this.screen.t("steps"), safeWidth))
+        innerWidth, 1))
+      details.push(...boundedTuiLines(proposal.summary, innerWidth, 4))
+      details.push(fit(this.screen.t("steps"), innerWidth))
       for (const [index, step] of proposal.steps.slice(0, 12).entries()) {
-        details.push(...boundedTuiLines(`${index + 1}. ${step.title}`, safeWidth, 2))
+        details.push(...boundedTuiLines(`${index + 1}. ${step.title}`, innerWidth, 2))
         if (step.detail !== undefined) {
-          details.push(...boundedTuiLines(`   ${step.detail}`, safeWidth, 2))
+          details.push(...boundedTuiLines(`   ${step.detail}`, innerWidth, 2))
         }
       }
       if (proposal.steps.length > 12) {
         details.push(fit(
-          this.screen.t("moreSteps", { p0: proposal.steps.length - 12 }), safeWidth))
+          this.screen.t("moreSteps", { p0: proposal.steps.length - 12 }), innerWidth))
       }
       if (proposal.execution !== undefined) {
         details.push(
@@ -529,26 +555,29 @@ export class TuiPlanReviewOverlay implements Component {
                 screenStatus(proposal.execution.jobState, this.screen),
                 { maxWidth: 128, fallback: this.screen.t("unknown") })
             }),
-            safeWidth
+            innerWidth
           )
         )
       }
     }
     const maxRows = Math.max(8, Math.floor(this.options.terminalRows() * 0.82))
-    const detailBudget = Math.max(1, maxRows - this.options.actions.length - 4)
+    const detailBudget = Math.max(1, maxRows - this.options.actions.length - 6)
     const visibleDetails = details.slice(0, detailBudget)
     if (details.length > detailBudget) {
       visibleDetails[visibleDetails.length - 1] = fit(
-        this.screen.t("planDetailsTruncated"), safeWidth)
+        this.screen.t("planDetailsTruncated"), innerWidth)
     }
-    return [
-      fit(this.screen.t("plan"), safeWidth),
+    const body = [
       ...visibleDetails,
       "",
-      ...this.list.render(safeWidth),
-      "",
-      fit(this.screen.t("upDownChooseEnterConfirmEscClose"), safeWidth)
+      ...this.list.render(innerWidth)
     ]
+    return renderBoxedOverlay(
+      fit(this.screen.t("plan"), innerWidth),
+      body,
+      safeWidth,
+      fit(this.screen.t("upDownChooseEnterConfirmEscClose"), innerWidth)
+    )
   }
 
   handleInput(data: string): void {

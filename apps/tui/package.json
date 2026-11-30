@@ -22,7 +22,7 @@
     "start": "vpx ./src/cli/main.ts"
   },
   "dependencies": {
-    "@earendil-works/pi-tui": "^0.83.0",
+    "@earendil-works/pi-tui": "^1.7.0",
     "@wanex/app": "workspace:*",
     "@wanex/assistant": "workspace:*",
     "@wanex/assistant-host": "workspace:*",
@@ -35,6 +35,6 @@
   },
   "devDependencies": {
     "@wanex/storage": "workspace:*",
-    "@xterm/headless": "^5.5.0"
+    "@xterm/headless": "^6.0.0"
   }
 }

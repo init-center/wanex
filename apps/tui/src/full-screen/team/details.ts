@@ -475,7 +475,7 @@ export function createTuiTeamDetails(options: {
     if (!isCurrent(token)) return
     hide()
     overlay = options.tui.showOverlay(component, {
-      width: "80%",
+      width: "90%",
       minWidth: 36,
       maxHeight: "70%",
       margin: 1

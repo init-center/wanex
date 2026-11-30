@@ -96,6 +96,8 @@ export class TuiVirtualTerminal implements Terminal {
 
   setProgress(): void {}
 
+  setProgramStatus(): void {}
+
   sendInput(data: string): void {
     this.inputHandler?.(data);
   }

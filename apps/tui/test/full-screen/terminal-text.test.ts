@@ -61,7 +61,11 @@ describe("assistant full-screen terminal text boundary", () => {
     const rendered = overlay.render(80);
     expect(rendered.join("\n")).toContain("插件命令 运行");
     expect(rendered.join("\n")).not.toContain("label-title");
-    expect(rendered.every((line) => !hasUnsafeTerminalText(line, false))).toBe(
+    expect(
+      rendered.every(
+        (line) => !hasUnsafeTerminalText(stripSafeSgr(line), false),
+      ),
+    ).toBe(
       true,
     );
 
@@ -70,6 +74,12 @@ describe("assistant full-screen terminal text boundary", () => {
     expect(selected[0]).toBe(original);
   });
 });
+
+function stripSafeSgr(value: string): string {
+  // Strip only standard SGR styling codes emitted by the TUI chrome theme;
+  // all OSC, C1, BEL, bidi, and raw control sequences remain detectable.
+  return value.replace(/\u001b\[[0-9;]*m/g, "");
+}
 
 function hasUnsafeTerminalText(value: string, allowNewline: boolean): boolean {
   return Array.from(value).some(

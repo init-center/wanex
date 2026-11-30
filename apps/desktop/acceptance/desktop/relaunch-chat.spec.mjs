@@ -170,11 +170,28 @@ test('installed Desktop restores its conversation and sends a follow-up', async 
 async function exerciseClipboard({ application, page, users, assistants }) {
   const native = process.env.WANEX_DESKTOP_ACCEPTANCE_SUITE === "native"
   // Keep native clipboard data in the test process only; never in logs or receipts.
-  const saved = native ? await application.evaluate(({ clipboard }) => ({
-    text: clipboard.readText(), html: clipboard.readHTML(), rtf: clipboard.readRTF(),
-    image: clipboard.readImage().toDataURL(),
-    bookmark: typeof clipboard.readBookmark === 'function' ? clipboard.readBookmark() : { title: '', url: '' },
-  })) : undefined
+  // Electron 45 replaced sync clipboard.readHTML/readRTF/readImage with async W3C-aligned read()/readText()/write().
+  const saved = native ? await application.evaluate(async ({ clipboard }) => {
+    try {
+      const items = await clipboard.read()
+      const entries = []
+      for (const item of items) {
+        const record = {}
+        for (const type of item.types) {
+          const value = await item.getType(type)
+          if (value && typeof value.arrayBuffer === "function") {
+            record[type] = { kind: "blob", base64: Buffer.from(await value.arrayBuffer()).toString("base64") }
+          } else if (value !== undefined) {
+            record[type] = { kind: "bookmark", value }
+          }
+        }
+        if (Object.keys(record).length > 0) entries.push(record)
+      }
+      return entries
+    } catch {
+      return []
+    }
+  }) : undefined
   let lastCopied
   try {
     for (const [button, expected] of [
@@ -193,7 +210,7 @@ async function exerciseClipboard({ application, page, users, assistants }) {
       await expect(button).toHaveAttribute('data-ui-copy-state', 'succeeded')
       lastCopied = expected
       if (native) {
-        const actual = await application.evaluate(({ clipboard }) => clipboard.readText())
+        const actual = await application.evaluate(async ({ clipboard }) => await clipboard.readText())
         expect(process.platform === 'win32' ? actual.replace(/\r\n/g, '\n') : actual).toBe(expected)
       } else expect(await page.evaluate(() => window.__wanexAcceptanceClipboard.at(-1))).toBe(expected)
     }
@@ -202,14 +219,24 @@ async function exerciseClipboard({ application, page, users, assistants }) {
     })).toBe(true)
     return { clipboardCopyVerified: true, clipboardReadDenied: true, nativeClipboardVerified: native, clipboardMode: native ? "native" : "virtual" }
   } finally {
-    if (native) await application.evaluate(({ clipboard, nativeImage }, { saved, lastCopied }) => {
+    if (native) await application.evaluate(async ({ clipboard, ClipboardItem }, { saved, lastCopied }) => {
       // Do not overwrite a new clipboard value copied by the user during the test.
-      const current = process.platform === 'win32' ? clipboard.readText().replace(/\r\n/g, '\n') : clipboard.readText()
+      const raw = await clipboard.readText()
+      const current = process.platform === 'win32' ? raw.replace(/\r\n/g, '\n') : raw
       if (lastCopied === undefined || current !== lastCopied) return
-      clipboard.write({ text: saved.text, html: saved.html, rtf: saved.rtf,
-        image: nativeImage.createFromDataURL(saved.image),
-        ...(saved.bookmark.title ? { bookmark: saved.bookmark.title } : {}),
-      })
+      if (!saved || saved.length === 0) {
+        clipboard.clear()
+        return
+      }
+      await clipboard.write(saved.map((record) => {
+        const payload = {}
+        for (const [type, entry] of Object.entries(record)) {
+          payload[type] = entry.kind === "blob"
+            ? new Blob([Buffer.from(entry.base64, "base64")], { type })
+            : entry.value
+        }
+        return new ClipboardItem(payload)
+      }))
     }, { saved, lastCopied })
   }
 }

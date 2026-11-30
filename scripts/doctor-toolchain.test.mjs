@@ -22,9 +22,9 @@ afterEach(async () => {
 
 describe("doctor-toolchain", () => {
   it("parses package manager declarations from the rightmost at sign", () => {
-    expect(parsePackageManagerSpecifier("pnpm@11.17.0")).toEqual({
+    expect(parsePackageManagerSpecifier("pnpm@12.23.0")).toEqual({
       name: "pnpm",
-      version: "11.17.0"
+      version: "12.23.0"
     })
     expect(parsePackageManagerSpecifier("@scope/tool@1.2.3")).toEqual({
       name: "@scope/tool",
@@ -33,17 +33,17 @@ describe("doctor-toolchain", () => {
     expect(parsePackageManagerSpecifier("pnpm")).toBeNull()
   })
 
-  it("resolves pnpm 11 package manager policy from engines", () => {
+  it("resolves pnpm 12 package manager policy from engines", () => {
     expect(
       resolvePackageManagerPolicy({
         engines: {
-          pnpm: ">=11 <12"
+          pnpm: ">=12 <13"
         }
       })
     ).toEqual({
       source: "engines.pnpm",
       name: "pnpm",
-      version: ">=11 <12",
+      version: ">=12 <13",
       onFail: null
     })
   })
@@ -53,16 +53,16 @@ describe("doctor-toolchain", () => {
     expect(satisfiesVersionRange("26.4.0", ">=26 <27")).toBe(true)
     expect(satisfiesVersionRange("25.9.0", ">=26")).toBe(false)
     expect(satisfiesVersionRange("27.0.0", ">=26 <27")).toBe(false)
-    expect(satisfiesVersionRange("11.7.0", ">=11 <12")).toBe(true)
-    expect(satisfiesVersionRange("12.0.0", ">=11 <12")).toBe(false)
+    expect(satisfiesVersionRange("12.23.0", ">=12 <13")).toBe(true)
+    expect(satisfiesVersionRange("13.0.0", ">=12 <13")).toBe(false)
   })
 
   it("builds an ok report when required tools satisfy the manifest", async () => {
     const rootDir = await createFixtureRoot({
-      packageManager: "pnpm@11.17.0",
+      packageManager: "pnpm@12.23.0",
       engines: {
         node: ">=26",
-        pnpm: ">=11 <12"
+        pnpm: ">=12 <13"
       },
       binary: true
     })
@@ -70,10 +70,10 @@ describe("doctor-toolchain", () => {
       rootDir,
       nodeVersion: "26.4.0",
       runCommand: fakeRunner({
-        "pnpm --version": "11.7.0\n",
+        "pnpm --version": "12.23.0\n",
         "npm --version": "11.7.0\n",
         "corepack --version": "0.35.0\n",
-        "corepack pnpm --version": "11.17.0\n",
+        "corepack pnpm --version": "12.23.0\n",
         "cargo --version": "cargo 1.90.0\n",
         "rustc --version": "rustc 1.90.0\n",
         "cargo fmt --version": "rustfmt 1.90.0\n",
@@ -88,15 +88,15 @@ describe("doctor-toolchain", () => {
     })
     expect(report.checks.find((check) => check.id === "pnpm.version")).toMatchObject({
       status: "pass",
-      expected: ">=11 <12",
-      actual: "11.7.0"
+      expected: ">=12 <13",
+      actual: "12.23.0"
     })
     expect(
       report.checks.find((check) => check.id === "package_manager.pin")
     ).toMatchObject({
       status: "pass",
-      expected: "pnpm@11.17.0",
-      actual: "pnpm@11.17.0"
+      expected: "pnpm@12.23.0",
+      actual: "pnpm@12.23.0"
     })
     expect(report.checks.find((check) => check.id === "npm.available"))
       .toMatchObject({
@@ -113,10 +113,10 @@ describe("doctor-toolchain", () => {
 
   it("fails required checks and warns for missing debug binary", async () => {
     const rootDir = await createFixtureRoot({
-      packageManager: "pnpm@10.23.0",
+      packageManager: "pnpm@11.17.0",
       engines: {
         node: ">=26",
-        pnpm: ">=11 <12"
+        pnpm: ">=12 <13"
       },
       binary: false
     })
@@ -124,10 +124,10 @@ describe("doctor-toolchain", () => {
       rootDir,
       nodeVersion: "25.9.0",
       runCommand: fakeRunner({
-        "pnpm --version": "10.18.0\n",
+        "pnpm --version": "11.17.0\n",
         "npm --version": "11.7.0\n",
         "corepack --version": "0.35.0\n",
-        "corepack pnpm --version": "12.0.0\n",
+        "corepack pnpm --version": "13.0.0\n",
         "cargo --version": "cargo 1.90.0\n",
         "rustc --version": "rustc 1.90.0\n",
         "cargo fmt --version": "rustfmt 1.90.0\n",
@@ -142,24 +142,24 @@ describe("doctor-toolchain", () => {
     })
     expect(report.checks.find((check) => check.id === "pnpm.version")).toMatchObject({
       status: "fail",
-      expected: ">=11 <12",
-      actual: "10.18.0"
+      expected: ">=12 <13",
+      actual: "11.17.0"
     })
     expect(
       report.checks.find((check) => check.id === "package_manager.pin")
     ).toMatchObject({
       status: "fail",
       required: true,
-      expected: "pnpm@11.17.0",
-      actual: "pnpm@10.23.0"
+      expected: "pnpm@12.23.0",
+      actual: "pnpm@11.17.0"
     })
     expect(
       report.checks.find((check) => check.id === "corepack.pnpm.version")
     ).toMatchObject({
       status: "warn",
       required: false,
-      expected: ">=11 <12",
-      actual: "12.0.0"
+      expected: ">=12 <13",
+      actual: "13.0.0"
     })
     expect(
       report.checks.find((check) => check.id === "system_service.debug_binary")
@@ -171,10 +171,10 @@ describe("doctor-toolchain", () => {
 
   it("does not fail the report when Corepack is unavailable", async () => {
     const rootDir = await createFixtureRoot({
-      packageManager: "pnpm@11.17.0",
+      packageManager: "pnpm@12.23.0",
       engines: {
         node: ">=26",
-        pnpm: ">=11 <12"
+        pnpm: ">=12 <13"
       },
       binary: true
     })
@@ -182,7 +182,7 @@ describe("doctor-toolchain", () => {
       rootDir,
       nodeVersion: "26.4.0",
       runCommand: fakeRunner({
-        "pnpm --version": "11.7.0\n",
+        "pnpm --version": "12.23.0\n",
         "npm --version": "11.7.0\n",
         "cargo --version": "cargo 1.90.0\n",
         "rustc --version": "rustc 1.90.0\n",

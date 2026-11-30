@@ -55,7 +55,7 @@ pnpm -w up @microsoft/api-extractor@^7.59.4
 
 Review both the manifest and lockfile diff. Use `pnpm why` to investigate affected
 transitive dependencies. Do not run a blanket `--latest` update across unrelated
-major versions. Use pnpm's default minimum release age (one day in pnpm 11),
+major versions. Use pnpm's default minimum release age (one day in pnpm 12),
 without a workspace override or release-age exclusions. Age is a delay,
 not evidence that a release has no defects; compatible releases can still contain
 regressions. It does not schedule or perform updates. Preserve the build-script

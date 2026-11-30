@@ -12,8 +12,8 @@ const rootDir = dirname(dirname(fileURLToPath(import.meta.url)))
 const TOOL_PROBE_TIMEOUT_MS = 30_000
 const requiredPackageManager = {
   name: "pnpm",
-  version: ">=11 <12",
-  pinnedVersion: "11.17.0"
+  version: ">=12 <13",
+  pinnedVersion: "12.23.0"
 }
 
 export async function buildToolchainDoctorReport(options = {}) {
@@ -50,7 +50,7 @@ export async function buildToolchainDoctorReport(options = {}) {
       range: packageManagerPolicy?.version,
       run,
       remediation:
-        "Install pnpm 11 or run: npm exec --yes --package=pnpm@latest-11 -- pnpm verify"
+        "Install pnpm 12 or run: npm exec --yes --package=pnpm@latest-12 -- pnpm verify"
     })
   )
   checks.push(

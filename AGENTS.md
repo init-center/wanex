@@ -165,6 +165,47 @@ still go through the roadmap change control defined in Required Workflow:
 The goal is a clean architecture with no compatibility cruft, reached through
 explicit, auditable course corrections rather than silent patching.
 
+## Anti-Over-Defense, Cross-Platform Parity & Debt Prevention
+
+Every change must uphold these hard rules to prevent defensive bloat, copy-paste
+accumulation, silent platform drift, and endless speculative refactoring:
+
+- **Validate once at the true boundary; trust types internally**:
+  - Enforce invariants once at real external, IPC, HTTP, storage, or OS
+    boundaries using direct typed deserialization (`serde` in Rust, narrow
+    boundary parsers in TypeScript).
+  - Do not add redundant post-parse walks, multi-pass JSON round-trips, brittle
+    `Object.keys(...).length` / `hasExactKeys` checks, blanket `catch {}` error
+    erasure, or giant generated glue when direct typed code suffices.
+  - Bound recursion depth, payload sizes, and streaming buffers explicitly, and
+    use O(1)-amortized chunk buffers instead of O(N²) `Buffer.concat` or string
+    `+=` accumulation in hot paths.
+- **One owner; zero copy-paste stacks**:
+  - Before adding a helper, process runner, dialog/state controller, credential
+    cleanup flow, CSS token, or i18n string table, inspect existing owners and
+    extend or extract once rather than duplicating logic for local convenience.
+  - Never maintain parallel stacks for the same capability (for example,
+    bundling a separate third-party PTY alongside the native system-service PTY)
+    or pollute user repositories/workspaces with unnecessary lock/temp
+    subdirectories when an OS handle-owned or workspace-wide exclusive lock
+    suffices.
+- **Cross-platform functional parity & capability honesty**:
+  - Treat macOS, Linux, and Windows as first-class targets. Never hardcode
+    silent degradation stubs (`supported = false`, macOS-only shortcuts/chrome,
+    or platform-specific skips) just to get the local machine green.
+  - OS-specific backends may differ internally, but must deliver equivalent user
+    capability behind one shared contract. Any genuine OS limitation (such as
+    lacking OS-enforced Windows network isolation) must be reported truthfully
+    in capabilities and fail closed when that enforcement is explicitly
+    required.
+- **Stop-line against speculative audit churn**:
+  - Separate blocking defects (P0/P1: security escapes, durability/data loss,
+    broken user journeys, cross-platform capability gaps) from micro-polish or
+    stylistic refactoring (P2/P3).
+  - Once structural debt is closed, drive further work from real user journeys,
+    observable bugs, or measured performance/bundle regressions — do not invent
+    endless full-repo cleanup sweeps without clear user or runtime value.
+
 ## Dependency Policy
 
 - Follow `docs/dependency-maintenance.md`: ordinary JS dependencies use compatible
@@ -230,7 +271,15 @@ explicit, auditable course corrections rather than silent patching.
 ## Testing Rules
 
 - Add or update tests for meaningful behavior.
-- Tests must exercise the real behavior required by the phase.
+- Tests must exercise the real behavior required by the phase and assert the
+  **actual physical/kernel effect**, not merely that an API returned `ok` (for
+  example: assert `PRAGMA journal_mode == "wal"` rather than assuming a pragma
+  ran; assert real OS sandbox denial, real PTY/process I/O, real Windows shim
+  execution, and absence of stray lock/temp files in target workspaces).
+- Never rely on mocks alone to claim cross-platform parity for filesystem,
+  process supervision, OS sandbox, PTY, credentials, packaging, or desktop shell
+  changes; verify affected paths across macOS, Linux (Ubuntu), and Windows CI
+  release gates before claiming completion.
 - If a test cannot run, document why and treat it as a blocker unless the phase explicitly excludes that area.
 - Run all relevant checks before finishing a phase.
 

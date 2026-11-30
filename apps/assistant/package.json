@@ -29,8 +29,8 @@
     "@wanex/app": "workspace:*",
     "@wanex/extension": "workspace:*",
     "@wanex/protocol": "workspace:*",
-    "croner": "^10.0.1",
-    "i18next": "26.4.2"
+    "croner": "^11.0.1",
+    "i18next": "^27.2.10"
   },
   "devDependencies": {
     "@wanex/runtime": "workspace:*",

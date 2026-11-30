@@ -21,7 +21,7 @@ function fixture() {
   temporaryDirectories.push(root);
   const packageRoot = join(root, "node_modules/electron");
   mkdirSync(packageRoot, { recursive: true });
-  writeFileSync(join(packageRoot, "package.json"), JSON.stringify({ name: "electron", version: "43.8.1", main: "index.js" }));
+  writeFileSync(join(packageRoot, "package.json"), JSON.stringify({ name: "electron", version: "45.5.0", main: "index.js" }));
   const entryMarker = join(root, "entry-loaded");
   writeFileSync(join(packageRoot, "index.js"), `require('node:fs').writeFileSync(${JSON.stringify(entryMarker)}, 'loaded'); throw new Error('unexpected download');`);
   const require = createRequire(join(root, "consumer.cjs"));
@@ -51,7 +51,7 @@ describe("Desktop Electron startup diagnostics", () => {
     const f = fixture();
     if (state !== "missing metadata") writeFileSync(join(f.packageRoot, "path.txt"), state === "empty metadata" ? "\n" : "electron");
     if (state === "binary is a directory") mkdirSync(join(f.packageRoot, "dist/electron"), { recursive: true });
-    expect(() => resolveWorkspaceElectronExecutable(f.options)).toThrow(/Electron 43\.8\.1 \(linux-x64\) runtime files are missing or incomplete/);
+    expect(() => resolveWorkspaceElectronExecutable(f.options)).toThrow(/Electron 45\.5\.0 \(linux-x64\) runtime files are missing or incomplete/);
     expect(() => resolveWorkspaceElectronExecutable(f.options)).toThrow("pnpm --filter @wanex/desktop exec install-electron --no");
     expect(() => resolveWorkspaceElectronExecutable(f.options)).toThrow("ELECTRON_GET_USE_PROXY=1");
     expect(existsSync(f.entryMarker)).toBe(false);

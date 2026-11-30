@@ -92,7 +92,10 @@ export function createDesktopNativeLocalization(clientLanguages: readonly string
       },
     ): MenuItemConstructorOptions[] {
       const t = instance.getFixedT(null, "desktop");
-      const item = (role: NonNullable<MenuItemConstructorOptions["role"]>, key: keyof typeof desktopResources.en.desktop): MenuItemConstructorOptions => ({ role, label: t(key) });
+      const item = (role: NonNullable<MenuItemConstructorOptions["role"]>, key: keyof typeof desktopResources.en.desktop): MenuItemConstructorOptions => ({
+        role,
+        label: (t as (k: string) => string)(key),
+      });
       const separator: MenuItemConstructorOptions = { type: "separator" };
       const mac = platform === "darwin";
       const settingsItem: MenuItemConstructorOptions = {

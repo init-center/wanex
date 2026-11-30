@@ -130,7 +130,7 @@ async function copyKeyringBinding(options) {
   ])
   await writeFile(join(targetRoot, "package.json"), `${JSON.stringify({
     name: "@napi-rs/keyring",
-    version: "1.3.0",
+    version: "2.1.2",
     main: "index.js"
   }, null, 2)}\n`, "utf8")
 }

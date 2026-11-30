@@ -16,7 +16,8 @@ export function renderSettingsMessage(t: TFunction<"settings">, message: Setting
   if (typeof message === "string") return message;
   const values = Object.fromEntries(Object.entries(message.values ?? {}).map(([key, value]) =>
     [key, typeof value === "object" ? renderSettingsMessage(t, value) : value]));
-  return t(message.key, values);
+  const translate = t as (key: string, options?: Readonly<Record<string, string | number>>) => string;
+  return translate(message.key, values);
 }
 
 export class SettingsDisplayError extends Error {

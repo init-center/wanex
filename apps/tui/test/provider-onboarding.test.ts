@@ -60,6 +60,7 @@ describe("TUI trusted Provider onboarding", () => {
       () => terminal.titles.at(-1) === "Wanex" && terminal.lifecycle().active,
       "full-screen startup after onboarding"
     )
+    await waitForText(terminal, "Ready | onboarded-model")
     terminal.sendInput(userText)
     terminal.sendInput("\r")
     await waitForText(terminal, assistantText)

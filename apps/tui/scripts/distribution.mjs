@@ -116,7 +116,7 @@ export function createTuiDistributionManifest(sourceManifest) {
     bin: { "wanex-tui": `./${bundleRelativePath}` },
     files: ["dist", "README.md", "THIRD_PARTY_NOTICES.md"],
     dependencies: {
-      "@napi-rs/keyring": "1.3.0",
+      "@napi-rs/keyring": "2.1.2",
       ajv: "8.20.0",
       "ajv-formats": "3.0.1"
     },

@@ -6,7 +6,7 @@ import { useAppTranslation } from "../../i18n/provider.js";
 import { Select } from "../primitives/select.js";
 import { usePortalContainer } from "../primitives/portal.js";
 import { Check, ChevronDown, Clock3, Search } from "../icons/index.js";
-import { SettingsDisplayError } from "./messages.js";
+import { renderSettingsMessage, SettingsDisplayError } from "./messages.js";
 import { endsAtFromForm, triggerFromForm, type ScheduleFormState, type ScheduleFrequency } from "./schedule-draft.js";
 import { ScheduleDate } from "./schedule-date.js";
 import { formatTimeZoneOffset, formatTimeZoneOption, weekdayName } from "./schedule-format.js";
@@ -243,7 +243,7 @@ function SchedulePreview({ form, onTomorrow }: { form: ScheduleFormState; onTomo
       }
     }
   } catch (error) {
-    message = error instanceof SettingsDisplayError ? t(error.display.key) : t("invalidScheduleRule");
+    message = error instanceof SettingsDisplayError ? renderSettingsMessage(t, error.display) : t("invalidScheduleRule");
   }
   useEffect(() => {
     if (next === null) return;

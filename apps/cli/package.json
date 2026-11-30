@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@wanex/app": "workspace:*",
-    "i18next": "26.4.2",
+    "i18next": "^27.2.10",
     "@wanex/protocol": "workspace:*",
     "@wanex/runtime": "workspace:*",
     "@wanex/storage": "workspace:*"

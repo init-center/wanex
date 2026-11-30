@@ -6,7 +6,8 @@ export function activityMessage(message: ConversationActivityMessage, t: TFuncti
   const values = Object.fromEntries(Object.entries(parameters).map(([key, value]) => [key,
     typeof value === "number" && key !== "count" ? new Intl.NumberFormat(locale).format(value) : value,
   ]));
-  return t(code, values);
+  const translate = t as (key: string, options?: Readonly<Record<string, string | number>>) => string;
+  return translate(code, values);
 }
 
 export function activityValue(value: ConversationActivityDisplayValue, t: TFunction<"activity">, locale: string): string {

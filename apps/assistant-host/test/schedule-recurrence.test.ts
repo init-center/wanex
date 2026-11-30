@@ -49,10 +49,13 @@ describe("Local Schedule recurrence", () => {
       expression: "30 2 * * *",
       timeZone: "America/New_York",
     }
+    // Croner 11 (matching Vixie cron & croner-rust) fires fixed-time jobs
+    // falling inside a spring-forward DST gap at the first valid instant after
+    // the gap (2026-03-08 03:00:00 EDT = 07:00:00Z).
     expect(nextOccurrenceAfter(
       spring,
       Date.parse("2026-03-08T00:00:00.000Z")
-    )).toBe(Date.parse("2026-03-08T07:30:00.000Z"))
+    )).toBe(Date.parse("2026-03-08T07:00:00.000Z"))
 
     const fall = {
       kind: "cron" as const,

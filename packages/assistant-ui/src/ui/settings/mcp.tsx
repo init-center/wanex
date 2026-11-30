@@ -634,10 +634,10 @@ function McpSectionContent({
                   .filter((key) => catalog.capabilities[key])
                   .map((key) => ({
                     value: key,
-                    label: t(
-                      key === "tools" ? "tools" : key,
-                      key === "tools" ? { count: catalog.tools.length } : {},
-                    ),
+                    label:
+                      key === "tools"
+                        ? t("tools", { count: catalog.tools.length })
+                        : t(key),
                   }))}
               />
               {tab === "tools" ? (

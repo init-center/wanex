@@ -114,6 +114,8 @@ export function createTuiFullScreen(
   let languageTail = Promise.resolve()
   let preferenceGeneration = 0
   let lastPreferenceSequence: number | undefined
+  let refreshGeneration = 0
+  let appliedRefreshGeneration = 0
   const terminal = options.terminal ?? new ProcessTerminal()
   const workspaceDir = process.cwd()
   let sidebarOpen = true
@@ -806,10 +808,13 @@ export function createTuiFullScreen(
   }
 
   async function refreshCanonical(): Promise<void> {
+    const readGeneration = ++refreshGeneration
     const readPreferenceGeneration = preferenceGeneration
     const canonical = await readTuiFullScreenCanonical({
       client: options.client
     }, screen)
+    if (readGeneration < appliedRefreshGeneration) return
+    appliedRefreshGeneration = readGeneration
     const acceptPreferences = readPreferenceGeneration === preferenceGeneration
     const currentPreferences = state.home?.state.preferences
     // A completed preference write owns display state over an older in-flight read.

@@ -16,6 +16,12 @@ afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi
 async function render(source: string, locale: "en" | "zh-CN" = "en") {
   await act(async () => root.render(<AppLanguageProvider locale={locale}><ConversationRichText source={source} /></AppLanguageProvider>));
 }
+async function waitForDom(check: () => void) {
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+    check();
+  }, { timeout: 3000 });
+}
 
 it("renders GFM tables and nested read-only tasks without activating raw HTML or remote images", async () => {
   await render('| Name | Count |\n| :--- | ---: |\n| A | 12 |\n\n- [x] Ready\n- [ ] Pending\n  - [x] Child\n\n<img src=x onerror=alert(1)>\n\n![secret](https://external.invalid/image.png)');
@@ -36,12 +42,16 @@ it("keeps code controls and exact source across streaming updates and language c
   expect(host.querySelector('[data-ui-code-wrap]')).toBe(wrap);
   expect(wrap.getAttribute('aria-pressed')).toBe('true');
   expect(host.querySelector('pre code')?.textContent).toBe('const answer = 42;\n');
-  expect(host.querySelector('pre code .hljs-keyword')).not.toBeNull();
+  await waitForDom(() => {
+    expect(host.querySelector('pre code .hljs-keyword')).not.toBeNull();
+  });
 });
 
 it("renders real MathML and rejects trusted-command escapes", async () => {
   await render('Energy $E=mc^2$.\n\n$$\n\\frac{a}{b}+\\sqrt{x}\n$$\n\n$\\includegraphics{https://external.invalid/secret}$');
-  expect(host.querySelectorAll('math')).toHaveLength(3);
+  await waitForDom(() => {
+    expect(host.querySelectorAll('math')).toHaveLength(3);
+  });
   expect(host.querySelector('mfrac')).not.toBeNull();
   expect(host.querySelector('msqrt')).not.toBeNull();
   expect(host.querySelector('img')).toBeNull();
@@ -125,11 +135,13 @@ it("highlights expanded languages including go, yaml, toml, diff and dockerfile"
     "```diff\n-old\n+new\n```",
     "```dockerfile\nFROM node:24\nRUN echo hi\n```",
   ].join("\n\n"));
-  const codes = [...host.querySelectorAll("pre code")];
-  expect(codes).toHaveLength(5);
-  for (const block of codes) {
-    expect(block.querySelector("[class^='hljs-']")).not.toBeNull();
-  }
+  await waitForDom(() => {
+    const codes = [...host.querySelectorAll("pre code")];
+    expect(codes).toHaveLength(5);
+    for (const block of codes) {
+      expect(block.querySelector("[class^='hljs-']")).not.toBeNull();
+    }
+  });
 });
 
 it("caches rendered Mermaid SVGs and hydrates immediately on remount without spawning a second iframe", async () => {

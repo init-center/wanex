@@ -21,8 +21,8 @@
   "facades": {
     "runtime": {
       "entry": "packages/runtime/src/index.ts",
-      "outputBytes": 545498,
-      "inputCount": 291,
+      "outputBytes": 606805,
+      "inputCount": 309,
       "allowedWorkspacePackages": [
         "@wanex/protocol",
         "@wanex/runtime",
@@ -31,8 +31,8 @@
     },
     "app": {
       "entry": "packages/app/src/index.ts",
-      "outputBytes": 1370551,
-      "inputCount": 512,
+      "outputBytes": 1529765,
+      "inputCount": 545,
       "allowedWorkspacePackages": [
         "@wanex/app",
         "@wanex/protocol",
@@ -41,5 +41,5 @@
       ]
     }
   },
-  "toolchainVersion": "vite-plus@1.4.0/rolldown@1.2.15/tsdown@0.23.1"
+  "toolchainVersion": "vite-plus@1.8.0/rolldown@1.2.19/tsdown@0.23.4"
 }

@@ -67,7 +67,8 @@ for (const packageInfo of selected) {
               module: "NodeNext",
               moduleResolution: "NodeNext",
               strict: true,
-              skipLibCheck: true
+              skipLibCheck: true,
+              types: ["node"]
             }
           },
           skipLibCheck: true

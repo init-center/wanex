@@ -198,7 +198,7 @@ describe("SDK distribution policy", () => {
       dependencies: {
         "@wanex/storage": "0.0.0",
         ajv: "^8.20.0",
-        yaml: "^2.9.0"
+        yaml: "^2.9.1"
       },
       optionalDependencies: {
         "@wanex/system-service-darwin-arm64": "0.0.0",

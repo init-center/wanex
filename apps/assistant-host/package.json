@@ -33,7 +33,7 @@
     "@wanex/workspace": "workspace:*",
     "parse5": "^7.3.0",
     "saxes": "^6.0.0",
-    "unpdf": "^2.2.1",
+    "unpdf": "^2.2.3",
     "yauzl": "^3.4.0"
   },
   "devDependencies": {

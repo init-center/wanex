@@ -3,9 +3,9 @@ packages:
   - "packages/*"
 overrides:
   # SDK reports use the library API; the bundled third-party CLI is not supported.
-  "@microsoft/api-extractor@7.59.4>@rushstack/ts-command-line": "-"
-  # API Extractor 7.59.4 still pins minimatch 10.2.3 below the GHSA-g3hv-75wg-m249 fix.
-  "@microsoft/api-extractor@7.59.4>minimatch": "^11.0.1"
+  "@microsoft/api-extractor@7.60.2>@rushstack/ts-command-line": "-"
+  # API Extractor 7.60.2 still pins minimatch 10.2.3 below the GHSA-g3hv-75wg-m249 fix.
+  "@microsoft/api-extractor@7.60.2>minimatch": "^11.0.1"
   # These math plugins still cap KaTeX below the GHSA-238p-pmpm-9mq7 fix.
   "rehype-katex@7.0.1>katex": "^0.18.2"
   "micromark-extension-math@3.1.0>katex": "^0.18.2"

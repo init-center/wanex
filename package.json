@@ -94,12 +94,12 @@
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
-    "@microsoft/api-extractor": "^7.59.4",
-    "@types/node": "^26.1.1",
-    "@vitejs/plugin-react": "^6.1.2",
+    "@microsoft/api-extractor": "^7.60.2",
+    "@types/node": "^26.6.11",
+    "@vitejs/plugin-react": "^6.3.0",
     "ajv": "^8.20.0",
     "json-schema-to-typescript": "^15.0.4",
-    "publint": "^0.3.22",
+    "publint": "^0.3.25",
     "typescript": "6.0.3",
     "vite-plus": "catalog:"
   },

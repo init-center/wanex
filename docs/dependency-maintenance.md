@@ -89,7 +89,7 @@ the selector rather than broadening it when the plugin changes version.
 
 ## API Extractor Exception
 
-Wanex uses API Extractor's programmatic library for SDK reports. Version 7.59.4
+Wanex uses API Extractor's programmatic library for SDK reports. Version 7.60.2
 still declares a CLI dependency that reaches vulnerable `sprintf-js` through
 `argparse` 1.x and pins `minimatch` `10.2.3` below the
 [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) fix.

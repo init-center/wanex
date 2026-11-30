@@ -32,16 +32,16 @@
     "@wanex/workspace": "workspace:*",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
-    "react": "^19.2.8",
-    "react-dom": "^19.2.8"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@electron/asar": "^4.3.4",
     "@electron/get": "^5.1.0",
-    "@electron/packager": "^20.3.0",
-    "@playwright/test": "^1.64.0",
-    "@types/react": "^19.2.18",
-    "@types/react-dom": "^19.2.4",
+    "@electron/packager": "^20.3.1",
+    "@playwright/test": "^1.65.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "electron": "43.8.1"
   }
 }

@@ -36,9 +36,12 @@ pub(crate) fn validate_logical_path(logical_path: &str) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn hex_encode(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 pub(crate) fn hex_sha256(content: &[u8]) -> String {
-    let digest = Sha256::digest(content);
-    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+    hex_encode(&Sha256::digest(content))
 }
 
 pub(crate) fn is_sha256(value: &str) -> bool {

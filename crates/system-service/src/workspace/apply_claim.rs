@@ -12,7 +12,6 @@ use crate::{
     WorkspaceChangeProposalRecord, WorkspaceChangeProposalRecoveryResult,
 };
 use rusqlite::{params, OptionalExtension};
-use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 const WORKSPACE_CHANGE_PROPOSAL_APPLY_ATTEMPT_SELECT: &str = "SELECT
@@ -509,9 +508,7 @@ fn validate_apply_settlement_operation(
 }
 
 pub(super) fn claim_token_hash(token: &str) -> String {
-    let mut digest = Sha256::new();
-    digest.update(token.as_bytes());
-    format!("{:x}", digest.finalize())
+    crate::util::hex_sha256(token.as_bytes())
 }
 
 pub(super) fn assert_live_apply_attempt(

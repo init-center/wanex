@@ -5,7 +5,6 @@ use crate::{
 };
 use rusqlite::{params, OptionalExtension, Transaction};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 #[derive(Serialize, Deserialize)]
@@ -72,10 +71,7 @@ fn read(tx: &Transaction<'_>, session_id: &str) -> Result<Option<TitleState>> {
 }
 
 fn input_digest(content: &serde_json::Value) -> Result<String> {
-    Ok(format!(
-        "{:x}",
-        Sha256::digest(serde_json::to_vec(content)?)
-    ))
+    Ok(crate::util::hex_sha256(&serde_json::to_vec(content)?))
 }
 
 fn history_revision_count(tx: &Transaction<'_>, session_id: &str) -> Result<i64> {

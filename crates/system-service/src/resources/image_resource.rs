@@ -209,7 +209,7 @@ impl SystemService {
             }
             hasher.update(&buf[..read]);
         }
-        let digest = format!("{:x}", hasher.finalize());
+        let digest = crate::util::hex_encode(&hasher.finalize());
         if total != expected_size || digest != evidence.sha256 {
             return Err(SystemServiceError::Invariant(
                 "image content hash changed".into(),

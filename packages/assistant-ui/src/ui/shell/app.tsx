@@ -26,6 +26,8 @@ import conversationStyles from "../conversation/styles.module.css";
 import { ProviderOnboardingCard } from "../conversation/onboarding.js";
 import {
   Activity,
+  Suspense,
+  lazy,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -41,7 +43,6 @@ import {
 import { conversationModelEndpoints } from "../../application/conversation/endpoints.js";
 import type { Action, Snapshot } from "../../application/model.js";
 import type { AppProps, ClientEvent, NavigationSession } from "../../client/contracts.js";
-import { ArchivedConversationPreviewDialog } from "../settings/archived-preview.js";
 import type { SettingsSectionId } from "../settings/page.js";
 import { DockedSideQuery, ConversationActionPanel, type ConversationPanelKind } from "../conversation-actions/panel.js";
 import { PlanModeControl, GoalModeControl, GoalProgress } from "../conversation-actions/controls.js";
@@ -52,7 +53,6 @@ import {
   serializeGoalConfigDraft,
   type GoalConfigDraft,
 } from "../conversation-actions/goal-form.js";
-import { CommandPalette } from "../commands/palette.js";
 import { ComposerCommandList, slashToken, matchingComposerCommands, navigateComposerCommands, useComposerCommands, type ComposerCommand } from "../composer/commands.js";
 import { McpPromptArgumentsDialog, useMcpComposerCommands } from "../composer/mcp-prompts.js";
 import { ComposerFileMentionList, applyAtFileMention, atFileToken, navigateComposerFileMentions, useComposerFileMentions } from "../composer/file-mentions.js";
@@ -79,8 +79,19 @@ import {
   placeholder as composerPlaceholder,
   type ComposerMode,
 } from "../composer/model.js";
-import { TeamContext } from "../team/context.js";
 import type { EmptyStateSuggestion } from "../conversation/suggestions.js";
+
+const LazyCommandPalette = lazy(() =>
+  import("../commands/palette.js").then((mod) => ({ default: mod.CommandPalette })),
+);
+const LazyArchivedConversationPreviewDialog = lazy(() =>
+  import("../settings/archived-preview.js").then((mod) => ({
+    default: mod.ArchivedConversationPreviewDialog,
+  })),
+);
+const LazyTeamContext = lazy(() =>
+  import("../team/context.js").then((mod) => ({ default: mod.TeamContext })),
+);
 import { ConversationTimeline, EmptyGreeting, QuickStarts } from "../conversation/timeline.js";
 import {
   ConversationScrollMemoryProvider,
@@ -445,6 +456,10 @@ function AppView({
   const navHistoryRef = useRef<SessionHistoryState>(createSessionHistory());
   const navHistoryExpectedRef = useRef<string | undefined>(undefined);
   const showCommands = commandLayer.open;
+  const [commandPaletteMounted, setCommandPaletteMounted] = useState(false);
+  if (showCommands && !commandPaletteMounted) {
+    setCommandPaletteMounted(true);
+  }
   const closeCommands = useCallback(
     () => setCommandLayer((layer) => (layer.open ? { ...layer, open: false } : layer)),
     [],
@@ -1804,46 +1819,52 @@ function AppView({
             ? {}
             : { "data-ui-operation-id": conversation.operationId })}
         >
-        <CommandPalette
-          client={client}
-          {...(sessionNavigation ? { navigation: sessionNavigation } : {})}
-          {...(commandLayer.source === "search" ? { shortcuts } : {})}
-          snapshot={snapshot}
-          open={showCommands}
-          busy={
-            pendingActionTypes.has("preview-command") || pendingActionTypes.has("execute-command")
-          }
-          dispatch={dispatch}
-          returnFocusRef={commandReturnFocusRef}
-          onClose={closeCommands}
-          onPreviewArchived={(archivedSession, target) =>
-            setPreviewArchivedSession({
-              session: archivedSession,
-              ...(target?.sequence === undefined ? {} : { sequence: target.sequence }),
-              ...(target?.query === undefined ? {} : { query: target.query }),
-            })
-          }
-          onSelectSearchHit={(hit, query) => {
-            if (hit.messageSequence === undefined) return;
-            jumpNonce.current += 1;
-            const trimmed = query.trim();
-            setJumpTarget({
-              sessionId: hit.sessionId,
-              sequence: hit.messageSequence,
-              nonce: jumpNonce.current,
-              ...(trimmed.length === 0 ? {} : { query: trimmed }),
-            });
-          }}
-        />
+        {commandPaletteMounted || showCommands ? (
+          <Suspense fallback={null}>
+            <LazyCommandPalette
+              client={client}
+              {...(sessionNavigation ? { navigation: sessionNavigation } : {})}
+              {...(commandLayer.source === "search" ? { shortcuts } : {})}
+              snapshot={snapshot}
+              open={showCommands}
+              busy={
+                pendingActionTypes.has("preview-command") || pendingActionTypes.has("execute-command")
+              }
+              dispatch={dispatch}
+              returnFocusRef={commandReturnFocusRef}
+              onClose={closeCommands}
+              onPreviewArchived={(archivedSession, target) =>
+                setPreviewArchivedSession({
+                  session: archivedSession,
+                  ...(target?.sequence === undefined ? {} : { sequence: target.sequence }),
+                  ...(target?.query === undefined ? {} : { query: target.query }),
+                })
+              }
+              onSelectSearchHit={(hit, query) => {
+                if (hit.messageSequence === undefined) return;
+                jumpNonce.current += 1;
+                const trimmed = query.trim();
+                setJumpTarget({
+                  sessionId: hit.sessionId,
+                  sequence: hit.messageSequence,
+                  nonce: jumpNonce.current,
+                  ...(trimmed.length === 0 ? {} : { query: trimmed }),
+                });
+              }}
+            />
+          </Suspense>
+        ) : null}
         {previewArchivedSession ? (
-          <ArchivedConversationPreviewDialog
-            session={previewArchivedSession.session}
-            client={client}
-            dispatch={previewArchivedSession.session.navigation?.dispatch ?? dispatch}
-            {...(previewArchivedSession.sequence === undefined ? {} : { highlightSequence: previewArchivedSession.sequence })}
-            {...(previewArchivedSession.query === undefined ? {} : { highlightQuery: previewArchivedSession.query })}
-            onClose={() => setPreviewArchivedSession(undefined)}
-          />
+          <Suspense fallback={null}>
+            <LazyArchivedConversationPreviewDialog
+              session={previewArchivedSession.session}
+              client={client}
+              dispatch={previewArchivedSession.session.navigation?.dispatch ?? dispatch}
+              {...(previewArchivedSession.sequence === undefined ? {} : { highlightSequence: previewArchivedSession.sequence })}
+              {...(previewArchivedSession.query === undefined ? {} : { highlightQuery: previewArchivedSession.query })}
+              onClose={() => setPreviewArchivedSession(undefined)}
+            />
+          </Suspense>
         ) : null}
           <div
             className={cx(
@@ -2098,18 +2119,19 @@ function AppView({
                 }}
               />
             ) : isMembersOpen && teamSelected ? (
-              <TeamContext
-                onOpenAssistants={() => openSettingsPanel(undefined, "assistants")}
-                dispatchResult={dispatchResult}
-                snapshot={snapshot}
-                dispatch={dispatch}
-                pendingActionTypes={pendingActionTypes}
-                onClose={closeWorkbench}
-                panelRef={teamContextRef}
-                mobile={false}
-                embedded
-
-              />
+              <Suspense fallback={null}>
+                <LazyTeamContext
+                  onOpenAssistants={() => openSettingsPanel(undefined, "assistants")}
+                  dispatchResult={dispatchResult}
+                  snapshot={snapshot}
+                  dispatch={dispatch}
+                  pendingActionTypes={pendingActionTypes}
+                  onClose={closeWorkbench}
+                  panelRef={teamContextRef}
+                  mobile={false}
+                  embedded
+                />
+              </Suspense>
             ) : null}
             </WorkspacePanel>
           </div>

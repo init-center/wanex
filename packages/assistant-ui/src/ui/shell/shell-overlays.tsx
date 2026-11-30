@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from "react";
+import { Suspense, lazy, type ReactNode, type RefObject } from "react";
 import type { AssistantProfile } from "@wanex/assistant/assistants";
 import type {
   ForkSessionWorkspaceFoldersMode,
@@ -14,9 +14,13 @@ import {
 } from "../conversation-actions/goal-form.js";
 import { ShortcutsDialog } from "../navigation/shortcuts-dialog.js";
 import { StatusToast } from "../primitives/toast.js";
-import { SettingsPage, type SettingsSectionId } from "../settings/page.js";
+import type { SettingsSectionId } from "../settings/page.js";
 import type { DispatchAction, DispatchActionResult } from "../shared/action.js";
 import { rendererPreferences } from "../shared/renderer-preferences.js";
+
+const LazySettingsPage = lazy(() =>
+  import("../settings/page.js").then((mod) => ({ default: mod.SettingsPage })),
+);
 
 export interface PendingForkState {
   readonly sessionId: string;
@@ -125,31 +129,33 @@ export function ShellOverlays({
   return (
     <>
       {showSettings ? (
-        <SettingsPage
-          pageRef={settingsPageRef}
-          closeRequestRef={settingsCloseRequest}
-          {...(sessionNavigation ? { sessionNavigation } : {})}
-          connectionSettings={connectionSettings}
-          {...(settingsSelectionRequest === undefined
-            ? {}
-            : { selectionRequest: settingsSelectionRequest })}
-          client={client}
-          snapshot={snapshot}
-          dispatch={dispatch}
-          dispatchResult={dispatchResult}
-          refreshError={snapshotError}
-          refreshing={snapshotRetrying}
-          retryRefresh={retrySnapshot}
-          selectedSection={settingsSection}
-          onSectionChange={onSettingsSectionChange}
-          onSnapshot={adoptArrivedSnapshot}
-          onError={onError}
-          onClose={onCloseSettings}
-          onKeyDown={onSettingsKeyDown}
-          onUseDraft={onUseDraft}
-          onOpenSession={onOpenSession}
-          onStartConversation={onStartConversation}
-        />
+        <Suspense fallback={null}>
+          <LazySettingsPage
+            pageRef={settingsPageRef}
+            closeRequestRef={settingsCloseRequest}
+            {...(sessionNavigation ? { sessionNavigation } : {})}
+            connectionSettings={connectionSettings}
+            {...(settingsSelectionRequest === undefined
+              ? {}
+              : { selectionRequest: settingsSelectionRequest })}
+            client={client}
+            snapshot={snapshot}
+            dispatch={dispatch}
+            dispatchResult={dispatchResult}
+            refreshError={snapshotError}
+            refreshing={snapshotRetrying}
+            retryRefresh={retrySnapshot}
+            selectedSection={settingsSection}
+            onSectionChange={onSettingsSectionChange}
+            onSnapshot={adoptArrivedSnapshot}
+            onError={onError}
+            onClose={onCloseSettings}
+            onKeyDown={onSettingsKeyDown}
+            onUseDraft={onUseDraft}
+            onOpenSession={onOpenSession}
+            onStartConversation={onStartConversation}
+          />
+        </Suspense>
       ) : null}
       {showShortcuts ? (
         <ShortcutsDialog

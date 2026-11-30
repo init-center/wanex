@@ -1,7 +1,6 @@
 import { roundNeedsRecovery } from "../team/round-activity.js";
 import { ConfirmDialog } from "../primitives/confirm-dialog.js";
 import { MoonMark } from "../primitives/moon.js";
-import { TeamCreateDialog } from "../team/create.js";
 import type { SessionNavigation, NavigationSession, NavigationTeam } from "../../client/contracts.js";
 import navigationStyles from "./styles.module.css";
 import sharedStyles from "../shared/styles.module.css";
@@ -14,11 +13,17 @@ import {
   PanelLeft,
 } from "../icons/index.js";
 import {
+  Suspense,
+  lazy,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type RefObject,
 } from "react";
+
+const LazyTeamCreateDialog = lazy(() =>
+  import("../team/create.js").then((mod) => ({ default: mod.TeamCreateDialog })),
+);
 import type {
   Action,
   Snapshot,
@@ -329,7 +334,11 @@ export function Sidebar({
         {navigation?.status === undefined ? null : <li role="presentation">{navigation.status}</li>}
 
       </ul>
-      {creatingGroup ? <TeamCreateDialog snapshot={snapshot} dispatch={dispatchResult} onClose={() => setCreatingGroup(false)} onCreated={mode => { setCreatingGroup(false); setGroupsExpanded(true); onNavigate(); onGroupCreated(mode); }} /> : null}
+      {creatingGroup ? (
+        <Suspense fallback={null}>
+          <LazyTeamCreateDialog snapshot={snapshot} dispatch={dispatchResult} onClose={() => setCreatingGroup(false)} onCreated={mode => { setCreatingGroup(false); setGroupsExpanded(true); onNavigate(); onGroupCreated(mode); }} />
+        </Suspense>
+      ) : null}
       <ConfirmDialog
         open={closingGroup !== undefined}
         title={t("closeGroup")}

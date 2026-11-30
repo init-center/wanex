@@ -1,13 +1,25 @@
 import Markdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
-import rehypeKatex from "rehype-katex";
-import { memo, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { Suspense, memo, use, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { useAppTranslation } from "../../i18n/provider.js";
 import { ContentCopyButton } from "./content-copy.js";
 import { MarkdownCodeBlock } from "./markdown-code.js";
 import { prepareStreaming } from "./markdown-stream.js";
 import styles from "./markdown.module.css";
+
+type MathPluginsModule = typeof import("./markdown-math.js");
+let cachedMathPlugins: MathPluginsModule | undefined;
+let mathPluginsPromise: Promise<MathPluginsModule> | undefined;
+
+function loadMathPlugins(): Promise<MathPluginsModule> {
+  if (mathPluginsPromise === undefined) {
+    mathPluginsPromise = import("./markdown-math.js").then((mod) => {
+      cachedMathPlugins = mod;
+      return mod;
+    });
+  }
+  return mathPluginsPromise;
+}
 
 type Element = NonNullable<ExtraProps["node"]>;
 type Node = Element["children"][number];
@@ -127,10 +139,31 @@ function Image({ alt }: ComponentProps<"img">): ReactNode {
 }
 
 const components: Components = { pre: Code, table: Table, img: Image };
-const remarkPlugins = [remarkGfm, remarkMath];
-const rehypePlugins: NonNullable<ComponentProps<typeof Markdown>["rehypePlugins"]> = [prepareBlocks, [rehypeKatex, {
-  output: "mathml", trust: false, maxExpand: 1000, maxSize: 10, throwOnError: false, strict: "ignore",
-}]];
+const baseRemarkPlugins: NonNullable<ComponentProps<typeof Markdown>["remarkPlugins"]> = [remarkGfm];
+const baseRehypePlugins: NonNullable<ComponentProps<typeof Markdown>["rehypePlugins"]> = [prepareBlocks];
+
+function MathMarkdown({
+  content,
+  rehypePlugins,
+}: {
+  readonly content: string;
+  readonly rehypePlugins: NonNullable<ComponentProps<typeof Markdown>["rehypePlugins"]>;
+}): ReactNode {
+  const math = cachedMathPlugins ?? use(loadMathPlugins());
+  const remarkPlugins = useMemo(
+    () => [remarkGfm, math.mathRemarkPlugin],
+    [math],
+  );
+  const fullRehypePlugins = useMemo(
+    () => [prepareBlocks, math.mathRehypePlugin, ...rehypePlugins.slice(1)],
+    [math, rehypePlugins],
+  );
+  return (
+    <Markdown remarkPlugins={remarkPlugins} rehypePlugins={fullRehypePlugins} components={components} skipHtml>
+      {content}
+    </Markdown>
+  );
+}
 
 export const ConversationRichText = memo(function ConversationRichText({ source, mentions, compact = false, streaming = false, caret = true, partial = false }: { readonly source: string; readonly mentions?: readonly Mention[]; readonly compact?: boolean; readonly streaming?: boolean; readonly caret?: boolean; readonly partial?: boolean }): ReactNode {
   // Retain the wrappers after completion so the reader's selection and local
@@ -139,13 +172,26 @@ export const ConversationRichText = memo(function ConversationRichText({ source,
   if (streaming && !decorated) setDecorated(true);
   const mentionSource = mentions?.length ? source : undefined;
   const plugins = useMemo<NonNullable<ComponentProps<typeof Markdown>["rehypePlugins"]>>(() => {
-    const result = [...rehypePlugins];
+    const result = [...baseRehypePlugins];
     if (mentionSource !== undefined && mentions) result.push([prepareMentions, { source: mentionSource, mentions }]);
     if (decorated) result.push([prepareStreaming, { active: streaming && caret }]);
     return result;
   }, [decorated, streaming, caret, mentionSource, mentions]);
+  const content = mentions ? source : visiblePlanMarkdown(source);
+  const hasMath = content.includes("$");
+  const plainMarkdown = (
+    <Markdown remarkPlugins={baseRemarkPlugins} rehypePlugins={plugins} components={components} skipHtml>
+      {content}
+    </Markdown>
+  );
   return <div data-ui-rich-text data-ui-streaming={streaming || undefined} data-ui-partial={partial || undefined} className={compact ? `${styles.markdown} ${styles.compact}` : styles.markdown}>
-    <Markdown remarkPlugins={remarkPlugins} rehypePlugins={plugins} components={components} skipHtml>{mentions ? source : visiblePlanMarkdown(source)}</Markdown>
+    {hasMath ? (
+      <Suspense fallback={plainMarkdown}>
+        <MathMarkdown content={content} rehypePlugins={plugins} />
+      </Suspense>
+    ) : (
+      plainMarkdown
+    )}
   </div>;
 });
 

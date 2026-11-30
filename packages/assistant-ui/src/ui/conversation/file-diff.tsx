@@ -8,7 +8,7 @@ import {
   lineDiffFull,
   type DiffLineRow,
 } from "./line-diff.js";
-import { highlightCodeLine, languageForPath } from "./markdown-code.js";
+import { highlightCodeLine, languageForPath, useHighlightEngine } from "./markdown-code.js";
 import { useOpenWorkbenchFile } from "../workbench/open-file-context.js";
 import { FolderOpen } from "../icons/index.js";
 import styles from "./file-diff.module.css";
@@ -22,7 +22,8 @@ function DiffCodeText({
   readonly language: string | undefined;
   readonly className: string;
 }): ReactNode {
-  const html = useMemo(() => highlightCodeLine(text, language), [text, language]);
+  const engine = useHighlightEngine(language !== undefined);
+  const html = useMemo(() => highlightCodeLine(text, language, engine), [text, language, engine]);
   if (html === undefined) {
     return (
       <span className={className} role="cell">

@@ -442,6 +442,7 @@ describe("Web client", () => {
     await act(async () =>
       requiredElement<HTMLButtonElement>('[data-ui-action="toggle-group-details"]').click(),
     );
+    await waitFor(() => document.querySelector('[data-ui-action="open-team-sources"]') !== null);
     await act(async () =>
       requiredElement<HTMLButtonElement>('[data-ui-action="open-team-sources"]').click(),
     );
@@ -551,6 +552,7 @@ describe("Web client", () => {
     await act(async () => disclosure.click());
     expect(rows.hidden).toBe(true);
     await act(async () => requiredElement<HTMLButtonElement>("[data-ui-session-search]").click());
+    await waitFor(() => document.querySelector("[data-ui-command-search]") !== null);
     await setInput(requiredElement("[data-ui-command-search]"), "Review");
     expect(document.querySelectorAll('[data-ui-search-result^="group:"]')).toHaveLength(1);
     await act(async () => requiredButton("Close commands").click());
@@ -560,6 +562,7 @@ describe("Web client", () => {
     expect(rows.hidden).toBe(false);
     await act(async () => disclosure.click());
     await act(async () => requiredButton("New group").click());
+    await waitFor(() => document.querySelector("[data-ui-team-create-dialog]") !== null);
     expect(rows.hidden).toBe(false);
     expect(disclosure.getAttribute("aria-expanded")).toBe("true");
     expect(requiredGroupNameInput()).not.toBeNull();
@@ -1598,6 +1601,7 @@ describe("Web client", () => {
       );
     });
 
+    await waitFor(() => document.querySelector("[data-ui-settings-panel]") !== null);
     expect(document.querySelector("[data-ui-settings-panel]")).not.toBeNull();
   });
 
@@ -3678,6 +3682,7 @@ describe("Web client", () => {
       ),
     );
     await waitFor(() => document.querySelector("[data-ui-extension-review]") === null);
+    await waitFor(() => document.querySelector("[data-ui-settings-panel]") !== null);
     expect(document.querySelector("[data-ui-settings-panel]")).not.toBeNull();
     await waitFor(() => document.activeElement === add);
     expect(actions).toEqual([
@@ -3715,7 +3720,8 @@ describe("Web client", () => {
         );
       });
       expect(actions).toHaveLength(1);
-      expect(document.querySelector("[data-ui-settings-panel]")).not.toBeNull();
+      await waitFor(() => document.querySelector("[data-ui-settings-panel]") !== null);
+    expect(document.querySelector("[data-ui-settings-panel]")).not.toBeNull();
       expect(document.querySelector(`[data-ui-${kind}-remove-dialog]`)).not.toBeNull();
       await act(async () =>
         pending.resolve({
@@ -5658,6 +5664,7 @@ describe("Web client", () => {
     expect(editor.querySelector('[data-ui-form-actions] [role=alert]')).not.toBeNull();
     expect(requiredElement<HTMLInputElement>('input[name="credential"]').value).toBe("rejected-secret");
     expect(document.querySelector("[data-ui-error]")).toBeNull();
+    await waitFor(() => document.querySelector("[data-ui-settings-panel]") !== null);
     expect(document.querySelector("[data-ui-settings-panel]")).not.toBeNull();
   });
 
@@ -8996,6 +9003,7 @@ function openMenu(trigger: HTMLElement): void {
 
 async function openSettings(section = "models"): Promise<void> {
   await act(async () => requiredButton("Open settings").click());
+  await waitFor(() => document.querySelector(`[data-ui-settings-nav="${section}"]`) !== null);
   await showSettingsSection(section);
 }
 
@@ -10960,10 +10968,14 @@ function surfaceInvalidationStreamEvent(sequence: number): unknown {
 }
 
 async function waitFor(predicate: () => boolean): Promise<void> {
-  for (let attempt = 0; attempt < 50; attempt += 1) {
+  const deadline = Date.now() + 2500;
+  while (Date.now() < deadline) {
     if (predicate()) return;
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
   }
+  if (predicate()) return;
   throw new Error("condition was not reached");
 }
 

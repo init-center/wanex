@@ -196,7 +196,9 @@ describe("one assistant activity area", () => {
     expect(viewport.getAttribute("aria-busy")).toBe("false");
     expect(viewport.querySelectorAll('table td')).toHaveLength(2);
     expect(viewport.querySelector<HTMLInputElement>('input[type="checkbox"]')?.disabled).toBe(true);
-    expect(viewport.querySelector('math')).not.toBeNull();
+    await vi.waitFor(() => {
+      expect(viewport.querySelector('math')).not.toBeNull();
+    });
     expect(viewport.querySelector('img, script, [onerror], a[href^="javascript:"]')).toBeNull();
   });
 

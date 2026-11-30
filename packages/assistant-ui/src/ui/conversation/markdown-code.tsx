@@ -1,60 +1,71 @@
 import { ChevronsDown, ChevronsUp, Download, WrapText } from "../icons/index.js";
-import { useMemo, useState, type ReactNode } from "react";
+import { Suspense, use, useEffect, useMemo, useState, type ReactNode } from "react";
 import { downloadCodeBlock } from "./export-markdown.js";
-import hljs from "highlight.js/lib/core";
-import javascript from "highlight.js/lib/languages/javascript";
-import typescript from "highlight.js/lib/languages/typescript";
-import python from "highlight.js/lib/languages/python";
-import json from "highlight.js/lib/languages/json";
-import bash from "highlight.js/lib/languages/bash";
-import shell from "highlight.js/lib/languages/shell";
-import css from "highlight.js/lib/languages/css";
-import scss from "highlight.js/lib/languages/scss";
-import xml from "highlight.js/lib/languages/xml";
-import sql from "highlight.js/lib/languages/sql";
-import rust from "highlight.js/lib/languages/rust";
-import go from "highlight.js/lib/languages/go";
-import java from "highlight.js/lib/languages/java";
-import c from "highlight.js/lib/languages/c";
-import cpp from "highlight.js/lib/languages/cpp";
-import csharp from "highlight.js/lib/languages/csharp";
-import yaml from "highlight.js/lib/languages/yaml";
-import ini from "highlight.js/lib/languages/ini";
-import markdown from "highlight.js/lib/languages/markdown";
-import diff from "highlight.js/lib/languages/diff";
-import swift from "highlight.js/lib/languages/swift";
-import kotlin from "highlight.js/lib/languages/kotlin";
-import ruby from "highlight.js/lib/languages/ruby";
-import php from "highlight.js/lib/languages/php";
-import dockerfile from "highlight.js/lib/languages/dockerfile";
-import graphql from "highlight.js/lib/languages/graphql";
-import makefile from "highlight.js/lib/languages/makefile";
-import plaintext from "highlight.js/lib/languages/plaintext";
 import { useAppTranslation } from "../../i18n/provider.js";
 import { ContentCopyButton } from "./content-copy.js";
 import { MarkdownDiagram } from "./markdown-diagram.js";
 import styles from "./markdown.module.css";
 
-for (const [name, definition] of Object.entries({
-  javascript, typescript, python, json, bash, shell, css, scss, xml, sql, rust,
-  go, java, c, cpp, csharp, yaml, ini, markdown, diff, swift, kotlin, ruby, php,
-  dockerfile, graphql, makefile, plaintext,
-})) hljs.registerLanguage(name, definition);
-hljs.registerAliases(["js", "jsx", "mjs", "cjs"], { languageName: "javascript" });
-hljs.registerAliases(["ts", "tsx", "mts", "cts"], { languageName: "typescript" });
-hljs.registerAliases(["py"], { languageName: "python" });
-hljs.registerAliases(["sh", "zsh"], { languageName: "bash" });
-hljs.registerAliases(["html", "svg"], { languageName: "xml" });
-hljs.registerAliases(["rs"], { languageName: "rust" });
-hljs.registerAliases(["yml"], { languageName: "yaml" });
-hljs.registerAliases(["toml"], { languageName: "ini" });
-hljs.registerAliases(["md"], { languageName: "markdown" });
-hljs.registerAliases(["cs"], { languageName: "csharp" });
-hljs.registerAliases(["rb"], { languageName: "ruby" });
-hljs.registerAliases(["docker"], { languageName: "dockerfile" });
-hljs.registerAliases(["text", "txt"], { languageName: "plaintext" });
+type HighlightEngineModule = typeof import("./highlight-engine.js");
+
+let cachedHighlightEngine: HighlightEngineModule | undefined;
+let highlightEnginePromise: Promise<HighlightEngineModule> | undefined;
+
+export function loadHighlightEngine(): Promise<HighlightEngineModule> {
+  if (highlightEnginePromise === undefined) {
+    highlightEnginePromise = import("./highlight-engine.js").then((mod) => {
+      cachedHighlightEngine = mod;
+      return mod;
+    });
+  }
+  return highlightEnginePromise;
+}
+
+export function useHighlightEngine(needed: boolean): HighlightEngineModule | undefined {
+  const [engine, setEngine] = useState<HighlightEngineModule | undefined>(cachedHighlightEngine);
+  useEffect(() => {
+    if (!needed || engine !== undefined) return;
+    let active = true;
+    void loadHighlightEngine().then((mod) => {
+      if (active) setEngine(mod);
+    });
+    return () => { active = false; };
+  }, [needed, engine]);
+  return engine;
+}
 
 const MAX_HIGHLIGHT_LINE_LENGTH = 4_000;
+
+const SUPPORTED_LANGUAGES = new Set([
+  "javascript", "js", "jsx", "mjs", "cjs",
+  "typescript", "ts", "tsx", "mts", "cts",
+  "python", "py",
+  "json",
+  "bash", "sh", "zsh",
+  "shell",
+  "css", "scss",
+  "xml", "html", "svg",
+  "sql",
+  "rust", "rs",
+  "go",
+  "java",
+  "c", "cpp", "csharp", "cs",
+  "yaml", "yml",
+  "ini", "toml",
+  "markdown", "md",
+  "diff",
+  "swift", "kotlin",
+  "ruby", "rb",
+  "php",
+  "dockerfile", "docker",
+  "graphql",
+  "makefile",
+  "plaintext", "text", "txt",
+]);
+
+function isSupportedLanguage(language: string): boolean {
+  return language.length > 0 && SUPPORTED_LANGUAGES.has(language.toLowerCase());
+}
 
 const FILENAME_LANGUAGES: Readonly<Record<string, string>> = {
   dockerfile: "dockerfile",
@@ -99,15 +110,31 @@ export function languageForPath(path: string): string | undefined {
   return EXTENSION_LANGUAGES[ext];
 }
 
-/** Highlight a single bounded line of code; returns undefined when plaintext or over limit. */
-export function highlightCodeLine(line: string, language: string | undefined): string | undefined {
+/** Highlight a single bounded line of code; returns undefined when plaintext, over limit, or engine not yet loaded. */
+export function highlightCodeLine(
+  line: string,
+  language: string | undefined,
+  engine: HighlightEngineModule | undefined = cachedHighlightEngine,
+): string | undefined {
   if (!language || !line || line.length > MAX_HIGHLIGHT_LINE_LENGTH) return undefined;
-  if (hljs.getLanguage(language) === undefined) return undefined;
-  try {
-    return hljs.highlight(line, { language, ignoreIllegals: true }).value;
-  } catch {
-    return undefined;
-  }
+  if (engine === undefined) return undefined;
+  return engine.highlightSource(line, language);
+}
+
+function HighlightedCode({ source, language }: { readonly source: string; readonly language: string }): ReactNode {
+  const engine = cachedHighlightEngine ?? use(loadHighlightEngine());
+  const highlighted = useMemo(
+    () => engine.highlightSource(source, language),
+    [engine, source, language],
+  );
+  return (
+    <code
+      className={`language-${language}`}
+      {...(highlighted === undefined ? {} : { dangerouslySetInnerHTML: { __html: highlighted } })}
+    >
+      {highlighted === undefined ? source : undefined}
+    </code>
+  );
 }
 
 export function MarkdownCodeBlock({ source, language, index }: {
@@ -117,8 +144,8 @@ export function MarkdownCodeBlock({ source, language, index }: {
   const { t: common } = useAppTranslation("common");
   const [wrap, setWrap] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const highlighted = useMemo(() => source.length <= 100_000 && hljs.getLanguage(language) !== undefined
-    ? hljs.highlight(source, { language, ignoreIllegals: true }).value : undefined, [source, language]);
+  const shouldHighlight = source.length <= 100_000 && isSupportedLanguage(language);
+  const plainCode = <code className={language ? `language-${language}` : undefined}>{source}</code>;
   const long = source.split("\n").length > 18;
   const code = <div className={styles.code} data-wrap={wrap} data-expanded={expanded || !long}>
     <div className={styles.toolbar}>
@@ -129,7 +156,15 @@ export function MarkdownCodeBlock({ source, language, index }: {
         <ContentCopyButton kind="code" label={common("copyCode")} qaValue={index} getText={() => source} />
       </div>
     </div>
-    <pre tabIndex={0}><code className={language ? `language-${language}` : undefined} {...(highlighted === undefined ? {} : { dangerouslySetInnerHTML: { __html: highlighted } })}>{highlighted === undefined ? source : undefined}</code></pre>
+    <pre tabIndex={0}>
+      {shouldHighlight ? (
+        <Suspense fallback={plainCode}>
+          <HighlightedCode source={source} language={language} />
+        </Suspense>
+      ) : (
+        plainCode
+      )}
+    </pre>
   </div>;
   return language === "mermaid" && source.length <= 20_000 ? <MarkdownDiagram source={source}>{code}</MarkdownDiagram> : code;
 }

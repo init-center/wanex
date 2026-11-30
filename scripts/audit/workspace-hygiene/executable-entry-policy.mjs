@@ -1,17 +1,13 @@
 import { readdir, readFile, stat } from "node:fs/promises"
 import { join } from "node:path"
-import ts from "typescript"
+import { parseSync } from "vite-plus"
+import { walkEstree } from "../estree.mjs"
 import { repositoryRelativePath } from "../repository-path.mjs"
 import { forbiddenGeneratedDirs, skippedDirs } from "./policy-constants.mjs"
 
 const sourceExtensionPattern = /\.(?:cjs|js|mjs|ts|tsx)$/
 const argvEntryPattern = /\bprocess\.argv\s*\[\s*1\s*\]/
-const equalityOperators = new Set([
-  ts.SyntaxKind.EqualsEqualsToken,
-  ts.SyntaxKind.EqualsEqualsEqualsToken,
-  ts.SyntaxKind.ExclamationEqualsToken,
-  ts.SyntaxKind.ExclamationEqualsEqualsToken
-])
+const equalityOperators = new Set(["==", "===", "!=", "!=="])
 
 export async function findExecutableEntryFailures(rootDir) {
   const sourceFiles = []
@@ -41,54 +37,51 @@ function containsManualMainModuleComparison(path, source) {
   if (!source.includes("import.meta.url") || !argvEntryPattern.test(source)) {
     return false
   }
-  const sourceFile = ts.createSourceFile(
-    path,
-    source,
-    ts.ScriptTarget.Latest,
-    true
-  )
+  const { program } = parseSync(path, source)
   let found = false
-  visit(sourceFile)
-  return found
-
-  function visit(node) {
+  walkEstree(program, (node) => {
     if (found) return
-    if (ts.isBinaryExpression(node) && equalityOperators.has(node.operatorToken.kind)) {
+    if (node.type === "BinaryExpression" && equalityOperators.has(node.operator)) {
       const markers = { importMetaUrl: false, processArgvEntry: false }
       inspect(node.left, markers)
       inspect(node.right, markers)
       if (markers.importMetaUrl && markers.processArgvEntry) {
         found = true
-        return
       }
     }
-    ts.forEachChild(node, visit)
-  }
+  })
+  return found
 }
 
 function inspect(node, markers) {
-  if (isImportMetaUrl(node)) markers.importMetaUrl = true
-  if (isProcessArgvEntry(node)) markers.processArgvEntry = true
-  if (markers.importMetaUrl && markers.processArgvEntry) return
-  ts.forEachChild(node, (child) => inspect(child, markers))
+  walkEstree(node, (current) => {
+    if (markers.importMetaUrl && markers.processArgvEntry) return
+    if (isImportMetaUrl(current)) markers.importMetaUrl = true
+    if (isProcessArgvEntry(current)) markers.processArgvEntry = true
+  })
 }
 
 function isImportMetaUrl(node) {
-  return ts.isPropertyAccessExpression(node) &&
-    node.name.text === "url" &&
-    ts.isMetaProperty(node.expression) &&
-    node.expression.keywordToken === ts.SyntaxKind.ImportKeyword &&
-    node.expression.name.text === "meta"
+  return node.type === "MemberExpression" &&
+    !node.computed &&
+    node.property?.type === "Identifier" &&
+    node.property.name === "url" &&
+    node.object?.type === "MetaProperty" &&
+    node.object.meta?.name === "import" &&
+    node.object.property?.name === "meta"
 }
 
 function isProcessArgvEntry(node) {
-  return ts.isElementAccessExpression(node) &&
-    ts.isNumericLiteral(node.argumentExpression) &&
-    node.argumentExpression.text === "1" &&
-    ts.isPropertyAccessExpression(node.expression) &&
-    node.expression.name.text === "argv" &&
-    ts.isIdentifier(node.expression.expression) &&
-    node.expression.expression.text === "process"
+  return node.type === "MemberExpression" &&
+    node.computed &&
+    node.property?.type === "Literal" &&
+    node.property.value === 1 &&
+    node.object?.type === "MemberExpression" &&
+    !node.object.computed &&
+    node.object.property?.type === "Identifier" &&
+    node.object.property.name === "argv" &&
+    node.object.object?.type === "Identifier" &&
+    node.object.object.name === "process"
 }
 
 async function findSourceFiles(dir) {

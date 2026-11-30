@@ -1,10 +1,14 @@
+import { spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import ts from "typescript";
+import { dirname, join } from "node:path";
 import { expect, test } from "vite-plus/test";
 import { buildBrowser } from "./browser-build.mjs";
 import { createCssModuleTypes, developmentCssModuleTypes } from "./css-modules.mjs";
+
+const require = createRequire(import.meta.url);
+const tscCli = join(dirname(require.resolve("typescript/package.json")), "bin/tsc");
 
 test("Vite owns exact local exports, build checks and development updates", async () => {
   const root = await mkdtemp(join(tmpdir(), "wanex-css-types-"));
@@ -27,11 +31,25 @@ test("Vite owns exact local exports, build checks and development updates", asyn
     expect(await readFile(join(root, "component.module.d.css.ts"), "utf8")).toContain('readonly "escaped:name": string');
     await build(true);
     await writeFile(join(root, "consumer.ts"), 'import styles from "./component.module.css"; console.log(styles.panel, styles.typo);');
-    const diagnostics = ts.getPreEmitDiagnostics(ts.createProgram([join(root, "consumer.ts")], {
-      module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext,
-      allowArbitraryExtensions: true, noEmit: true, strict: true, skipLibCheck: true,
+    await writeFile(join(root, "tsconfig.json"), JSON.stringify({
+      compilerOptions: {
+        module: "NodeNext",
+        moduleResolution: "NodeNext",
+        allowArbitraryExtensions: true,
+        noEmit: true,
+        strict: true,
+        skipLibCheck: true,
+      },
+      files: ["consumer.ts"],
     }));
-    expect(diagnostics.filter(d => d.file?.fileName === join(root, "consumer.ts")).map(d => d.code)).toEqual([2339]);
+    const typecheck = spawnSync(process.execPath, [tscCli, "-p", join(root, "tsconfig.json"), "--pretty", "false"], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    const output = `${typecheck.stdout ?? ""}\n${typecheck.stderr ?? ""}`;
+    const errorCodes = [...output.matchAll(/consumer\.ts\(\d+,\d+\): error TS(\d+):/g)].map(match => Number(match[1]));
+    expect(typecheck.status).not.toBe(0);
+    expect(errorCodes).toEqual([2339]);
     await writeFile(join(root, "component.module.css"), '.panel { color: blue }\n.updated { color: green }');
     await expect(build(true)).rejects.toThrow("CSS Module declarations are stale");
     await build(false);

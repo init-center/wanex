@@ -75,7 +75,6 @@ export function consumeAccountedTextProviderStream(options: ConsumeOptions & {
         readonly store: ProviderAccountingStore;
     };
 }): Promise<{
-    callId: string;
     rejectedToolCall?: NonNullable<ProviderResponseCheckpoint["rejectedToolCall"]>;
     providerState: readonly ProviderState[];
     usage?: ProviderUsage;
@@ -87,6 +86,7 @@ export function consumeAccountedTextProviderStream(options: ConsumeOptions & {
     parts: readonly Exclude<ProviderOutputMessagePart, {
         readonly type: "resource";
     }>[];
+    callId: string;
 }>;
 
 // @public (undocumented)
@@ -1655,12 +1655,12 @@ interface ToolResultResourceContentPart extends ResourceInputEvidence {
 export function toolResultResourceDescriptor(prepared: ToolResultResourceContentPart & {
     readonly originalResource?: ResourceInputEvidence;
 }): {
-    sizeBytes: number;
-    sha256: string;
-    mediaType?: string;
     type: "resource";
     resourceId: string;
     kind: ResourceKind;
+    mediaType?: string;
+    sizeBytes: number;
+    sha256: string;
 };
 
 // @public (undocumented)

@@ -3,7 +3,7 @@ import { execFile } from "node:child_process"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { promisify } from "node:util"
 import { buildNode } from "./toolchain/node-build.mjs"
 import { resolveStepCommand } from "./process-step.mjs"
@@ -35,7 +35,7 @@ try {
       "--no-audit",
       "--no-fund",
       ...tarballs,
-      "typescript@6.0.3",
+      "typescript@7.0.2",
       "@types/node@24.13.3"
     ]
   })
@@ -82,7 +82,7 @@ try {
     include: ["types.ts"]
   }, null, 2)}\n`, "utf8")
   const projectRequire = createRequire(join(projectDir, "package.json"))
-  const tscCli = projectRequire.resolve("typescript/bin/tsc")
+  const tscCli = join(dirname(projectRequire.resolve("typescript/package.json")), "bin/tsc")
   await execFileAsync(process.execPath, [tscCli, "-p", "tsconfig.json"], {
     cwd: projectDir,
     maxBuffer: 20 * 1024 * 1024

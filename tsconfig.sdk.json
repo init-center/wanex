@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "stripInternal": true,
+    "types": ["node"],
+    "paths": {
+      "@wanex/protocol": ["./packages/protocol/src/index.ts"]
+    }
+  },
+  "include": [
+    "packages/protocol/src/**/*.ts",
+    "packages/storage/src/**/*.ts",
+    "packages/runtime/src/**/*.ts",
+    "packages/app/src/**/*.ts",
+    "packages/extension/src/**/*.ts"
+  ]
+}

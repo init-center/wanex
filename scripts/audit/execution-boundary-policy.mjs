@@ -1,4 +1,5 @@
-import ts from "typescript"
+import { parseSync } from "vite-plus"
+import { walkEstree } from "./estree.mjs"
 
 const CHILD_PROCESS_MODULES = new Set(["child_process", "node:child_process"])
 const FILESYSTEM_MODULES = new Set([
@@ -103,47 +104,40 @@ export function findExecutionBoundaryViolations(sources) {
 }
 
 function inspectSource(path, text) {
-  const sourceFile = ts.createSourceFile(
-    path,
-    text,
-    ts.ScriptTarget.Latest,
-    true,
-    scriptKind(path)
-  )
+  const { program } = parseSync(path, text)
   const modules = []
   const nativeEnvironmentNames = new Set(["NativeExecutionEnvironment"])
   let constructsNativeEnvironment = false
   let readsAmbientEnvironment = false
 
-  const visit = (node) => {
+  walkEstree(program, (node) => {
     const module = moduleSpecifier(node)
     if (module !== undefined) modules.push(module)
 
     if (
-      ts.isImportDeclaration(node) &&
-      stringLiteralText(node.moduleSpecifier) === "@wanex/runtime/execution" &&
-      node.importClause?.namedBindings !== undefined &&
-      ts.isNamedImports(node.importClause.namedBindings)
+      node.type === "ImportDeclaration" &&
+      stringLiteralText(node.source) === "@wanex/runtime/execution"
     ) {
-      for (const element of node.importClause.namedBindings.elements) {
-        if ((element.propertyName?.text ?? element.name.text) === "NativeExecutionEnvironment") {
-          nativeEnvironmentNames.add(element.name.text)
+      for (const specifier of node.specifiers ?? []) {
+        if (
+          specifier.type === "ImportSpecifier" &&
+          importedName(specifier.imported) === "NativeExecutionEnvironment"
+        ) {
+          nativeEnvironmentNames.add(specifier.local.name)
         }
       }
     }
     if (
-      ts.isNewExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      nativeEnvironmentNames.has(node.expression.text)
+      node.type === "NewExpression" &&
+      node.callee?.type === "Identifier" &&
+      nativeEnvironmentNames.has(node.callee.name)
     ) {
       constructsNativeEnvironment = true
     }
     if (isProcessEnvAccess(node) || importsProcessEnv(node) || destructuresProcessEnv(node)) {
       readsAmbientEnvironment = true
     }
-    ts.forEachChild(node, visit)
-  }
-  visit(sourceFile)
+  })
   return {
     modules,
     constructsNativeEnvironment,
@@ -152,79 +146,98 @@ function inspectSource(path, text) {
 }
 
 function moduleSpecifier(node) {
-  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
-    return stringLiteralText(node.moduleSpecifier)
+  if (
+    node.type === "ImportDeclaration" ||
+    node.type === "ExportNamedDeclaration" ||
+    node.type === "ExportAllDeclaration"
+  ) {
+    return stringLiteralText(node.source)
   }
   if (
-    ts.isImportEqualsDeclaration(node) &&
-    ts.isExternalModuleReference(node.moduleReference)
+    node.type === "TSImportEqualsDeclaration" &&
+    node.moduleReference?.type === "TSExternalModuleReference"
   ) {
     return stringLiteralText(node.moduleReference.expression)
   }
-  if (ts.isCallExpression(node) && node.arguments.length === 1) {
-    if (
-      node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-      (ts.isIdentifier(node.expression) && node.expression.text === "require")
-    ) {
-      return stringLiteralText(node.arguments[0])
-    }
+  if (node.type === "ImportExpression") {
+    return stringLiteralText(node.source)
+  }
+  if (
+    node.type === "CallExpression" &&
+    node.callee?.type === "Identifier" &&
+    node.callee.name === "require" &&
+    node.arguments?.length === 1
+  ) {
+    return stringLiteralText(node.arguments[0])
   }
   return undefined
 }
 
 function stringLiteralText(node) {
-  return node !== undefined && ts.isStringLiteralLike(node)
-    ? node.text
-    : undefined
+  if (node === null || node === undefined) return undefined
+  if (node.type === "Literal" && typeof node.value === "string") {
+    return node.value
+  }
+  if (
+    node.type === "TemplateLiteral" &&
+    node.expressions?.length === 0 &&
+    node.quasis?.length === 1
+  ) {
+    return node.quasis[0].value?.cooked ?? node.quasis[0].value?.raw
+  }
+  return undefined
+}
+
+function importedName(node) {
+  if (node?.type === "Identifier") return node.name
+  return stringLiteralText(node)
 }
 
 function isProcessEnvAccess(node) {
-  return (
-    ts.isPropertyAccessExpression(node) &&
-    ts.isIdentifier(node.expression) &&
-    node.expression.text === "process" &&
-    node.name.text === "env"
-  ) || (
-    ts.isElementAccessExpression(node) &&
-    ts.isIdentifier(node.expression) &&
-    node.expression.text === "process" &&
-    stringLiteralText(node.argumentExpression) === "env"
-  )
+  if (
+    node.type !== "MemberExpression" ||
+    node.object?.type !== "Identifier" ||
+    node.object.name !== "process"
+  ) {
+    return false
+  }
+  if (!node.computed) {
+    return node.property?.type === "Identifier" && node.property.name === "env"
+  }
+  return stringLiteralText(node.property) === "env"
 }
 
 function importsProcessEnv(node) {
   if (
-    !ts.isImportDeclaration(node) ||
-    !["node:process", "process"].includes(stringLiteralText(node.moduleSpecifier)) ||
-    node.importClause?.namedBindings === undefined ||
-    !ts.isNamedImports(node.importClause.namedBindings)
+    node.type !== "ImportDeclaration" ||
+    !["node:process", "process"].includes(stringLiteralText(node.source))
   ) {
     return false
   }
-  return node.importClause.namedBindings.elements.some(
-    (element) => (element.propertyName?.text ?? element.name.text) === "env"
+  return (node.specifiers ?? []).some(
+    (specifier) =>
+      specifier.type === "ImportSpecifier" &&
+      importedName(specifier.imported) === "env"
   )
 }
 
 function destructuresProcessEnv(node) {
-  return ts.isVariableDeclaration(node) &&
-    ts.isObjectBindingPattern(node.name) &&
-    node.initializer !== undefined &&
-    ts.isIdentifier(node.initializer) &&
-    node.initializer.text === "process" &&
-    node.name.elements.some(
-      (element) => (element.propertyName?.getText() ?? element.name.getText()) === "env"
+  return node.type === "VariableDeclarator" &&
+    node.id?.type === "ObjectPattern" &&
+    node.init?.type === "Identifier" &&
+    node.init.name === "process" &&
+    (node.id.properties ?? []).some(
+      (property) =>
+        property.type === "Property" &&
+        (
+          (!property.computed && property.key?.type === "Identifier" && property.key.name === "env") ||
+          stringLiteralText(property.key) === "env"
+        )
     )
 }
 
 function isTaskExecutionSource(path) {
   return /^(?:packages\/workspace\/src\/(?:tasks|tools|transaction)\/|packages\/plugin\/src\/(?:action-|subprocess)|apps\/assistant-host\/src\/workspace\/(?:tools|context)\.ts$|apps\/assistant-plugin-host\/src\/)/u.test(path)
-}
-
-function scriptKind(path) {
-  if (/\.tsx$/u.test(path)) return ts.ScriptKind.TSX
-  if (/\.(?:js|mjs|cjs)$/u.test(path)) return ts.ScriptKind.JS
-  return ts.ScriptKind.TS
 }
 
 function normalizePath(path) {

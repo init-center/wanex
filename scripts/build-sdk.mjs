@@ -145,9 +145,9 @@ async function buildEntries(request) {
       platform: request.packageInfo.platform,
       target: request.packageInfo.platform === "node" ? "node24" : "es2022",
       external: (id) => artifactBareImportIsExternal(id, request.policy),
-      tsconfig: join(request.packageInfo.packageDir, "tsconfig.json"),
+      tsconfig: join(workspaceRoot, "tsconfig.sdk.json"),
       deps: { neverBundle: true, alwaysBundle: ["@wanex/protocol"], dts: { alwaysBundle: ["@wanex/protocol"] } },
-      dts: { generator: "tsc", compilerOptions: { rootDir: workspaceRoot, noEmit: false, stripInternal: true, skipLibCheck: true, paths: { "@wanex/protocol": [join(workspaceRoot, "packages/protocol/src/index.ts")] } } },
+      dts: { generator: "tsgo" },
     })
   }
 }

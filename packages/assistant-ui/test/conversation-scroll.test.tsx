@@ -374,4 +374,27 @@ describe("reader-owned conversation scrolling", () => {
     await act(async () => scroll());
     expect(memory.get("new-conversation")).toBeUndefined();
   });
+  it("stays pinned to latest when layout growth or viewport shrinkage fires a scroll event without upward movement", async () => {
+    await render("1", "session:goal");
+    expect(geometry.top).toBe(600);
+    // Consume programmedTop from initial render so the next scroll event has ownWrite=false.
+    await act(async () => scroll());
+
+    // Simulate opening a panel (viewport shrinks) or VirtualTimeline expanding scrollHeight before ResizeObserver runs.
+    geometry.height = 1800;
+    geometry.client = 260;
+    await act(async () => scroll());
+    expect(ownership.showJumpToLatest).toBe(false);
+    expect(ownership.isFollowing()).toBe(true);
+    expect(geometry.top).toBe(1540);
+
+    // Real upward movement during a simultaneous layout change still detaches immediately.
+    await act(async () => scroll());
+    geometry.height = 2000;
+    geometry.top = 1200;
+    await act(async () => scroll());
+    expect(ownership.isFollowing()).toBe(false);
+    expect(ownership.showJumpToLatest).toBe(true);
+    expect(geometry.top).toBe(1200);
+  });
 });

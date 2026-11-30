@@ -331,6 +331,13 @@ export function useConversationScrollOwnership({
     const ownWrite = programmedTop.current !== undefined && Math.abs(current.top - programmedTop.current) < 0.5;
     programmedTop.current = undefined;
     const evidence = input.current;
+    const layoutOnlyResize =
+      previous !== undefined &&
+      previous.height > 0 &&
+      previous.client > 0 &&
+      !sameSize(previous, current) &&
+      (Math.abs(current.top - previous.top) < 0.5 ||
+        Math.abs(current.top - Math.max(0, current.height - current.client)) < 0.5);
     if (!ownWrite) {
       pendingRestore.current = undefined;
       if (evidence?.kind === "up") followLatest.current = false;
@@ -338,8 +345,19 @@ export function useConversationScrollOwnership({
           sameSize(evidence.geometry, current) && current.top > evidence.geometry.top && isAtBottom(current)) {
         followLatest.current = true;
         input.current = undefined;
-      } else if ((previous !== undefined && sameSize(previous, current) && current.top < previous.top - 0.5) ||
-          current.height - current.client - current.top > NEAR_LATEST_THRESHOLD_PX) followLatest.current = false;
+      } else if (layoutOnlyResize) {
+        if (followLatest.current && !isAtBottom(current)) {
+          writeScrollTop(viewport, viewport.scrollHeight);
+          updateJumpVisibility(false);
+          return;
+        }
+      } else if (
+        (previous !== undefined &&
+          current.top < Math.min(previous.top, current.height - current.client) - 0.5) ||
+        current.height - current.client - current.top > NEAR_LATEST_THRESHOLD_PX
+      ) {
+        followLatest.current = false;
+      }
     }
     observed.current = current;
     if (pendingRestore.current === undefined) {
@@ -352,7 +370,7 @@ export function useConversationScrollOwnership({
       );
     }
     updateJumpVisibility(!followLatest.current && current.height > current.client);
-  }, [persistCurrentState, updateJumpVisibility]);
+  }, [persistCurrentState, updateJumpVisibility, writeScrollTop]);
 
   const jumpToLatest = useCallback(() => {
     const viewport = viewportRef.current;
